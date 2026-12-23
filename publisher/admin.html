@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>喵 · 发布作品</title>
+<style>
+:root{font-family:system-ui,sans-serif;color:#202923;background:#f4f7f2}body{margin:0}main{max-width:36rem;margin:9vh auto;padding:2rem;border-radius:1.25rem;background:white;box-shadow:0 8px 35px #31493412}h1{line-height:1.15}p{line-height:1.6;color:#526057}label{display:block;font-weight:650;margin:.8rem 0 .3rem}input,button{font:inherit;max-width:100%;box-sizing:border-box}input[type=text]{padding:.7rem;width:100%;border:1px solid #bfcfc1;border-radius:.5rem}fieldset{border:1px solid #bbcebc;border-radius:.75rem;padding:.55rem 1rem 1rem;margin:1rem 0;min-width:0}button{border:0;border-radius:.6rem;padding:.75rem 1.2rem;background:#256442;color:white;cursor:pointer}button:disabled{opacity:.6}output{display:block;margin-top:1rem;overflow-wrap:anywhere}a{color:#206946}@media(max-width:42rem){main{margin:1rem;padding:1.3rem}}
+</style>
+<main><p>喵 · 静态作品发布</p><h1>把文件变成网址</h1><p>选一个有 index.html 或 Markdown 入口的文件夹，图片和脚本一起发布。</p>
+<form id="publish">
+<label for="slug">作品路径（可不填）</label><input id="slug" type="text" maxlength="48" pattern="[a-z0-9]([a-z0-9-]{0,46}[a-z0-9])?" placeholder="例如 workshop-demo">
+<fieldset><legend>作品文件</legend><label for="folder">选文件夹</label><input id="folder" type="file" webkitdirectory multiple><label for="single">或选单个 HTML / Markdown</label><input id="single" type="file" accept=".html,.htm,.md"></fieldset>
+<p>最多 300 个文件、20 MB。知道作品链接的人可以打开，请勿上传敏感资料。</p>
+<button id="submit">发布作品</button><output id="result" aria-live="polite"></output>
+</form></main>
+<script>
+const el = id => document.getElementById(id);
+el('folder').onchange=()=>{el('single').value='';};
+el('single').onchange=()=>{el('folder').value='';};
+const base64 = file => new Promise((resolve,reject)=>{
+  const reader = new FileReader();
+  reader.onerror=reject;
+  reader.onload=()=>resolve(reader.result.split(',',2)[1]);
+  reader.readAsDataURL(file);
+});
+el('publish').onsubmit=async e=>{
+  e.preventDefault();
+  const out=el('result'),button=el('submit');
+  const single=el('single').files[0];
+  let source=single?[single]:Array.from(el('folder').files).filter(f=>!f.webkitRelativePath.split('/').some(x=>x.startsWith('.')));
+  if (!source.length) {out.textContent='先选文件夹或一个文件。';return;}
+  if(source.length>300 || source.reduce((n,f)=>n+f.size,0)>20*1024*1024){out.textContent='作品超过上传限制。';return;}
+  button.disabled=true; out.textContent='正在发布…';
+  try {
+    const files=await Promise.all(source.map(async file=>({
+      path:single ? (/\.html?$/i.test(file.name)?'index.html':file.name) : file.webkitRelativePath.split('/').slice(1).join('/'),
+      base64:await base64(file)
+    })));
+    const res=await fetch('/publish',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug:el('slug').value.trim(),files})});
+    const json=await res.json();
+    if (!res.ok) throw Error(json.error || '发布失败');
+    const a=document.createElement('a'); a.href=json.url; a.textContent=json.url; a.target='_blank'; a.rel='noopener noreferrer';
+    out.replaceChildren('已发布：',a);
+  } catch (err) {out.textContent=err.message || '发布失败';}
+  finally {button.disabled=false;}
+};
+</script>
+</html>
