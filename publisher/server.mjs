@@ -74,13 +74,15 @@ export async function createPublisher({root, adminOrigin, contentOrigin, adminKe
       if (!e.status) console.error(e);
     });
   });
+  let delivery;
   const management = listen(async (req,res) => {
+    if (delivery && await delivery.manage(req,res)) return;
     res.setHeader('Cache-Control','no-store');
     if (!allowAnonymous && !auth(req,adminKey)) {
       res.setHeader('WWW-Authenticate','Basic realm="MIAO team", charset="UTF-8"');
       return send(res,401,{error:'仅供团队使用'});
     }
-    if (req.method==='GET' && req.url==='/') return send(res,200,ui,'text/html; charset=utf-8');
+    if (req.method==='GET' && (req.url==='/' || (delivery && req.url==='/legacy'))) return send(res,200,ui,'text/html; charset=utf-8');
     if (req.method!=='POST' || req.url!=='/publish') return send(res,404,{error:'入口不存在'});
     if (((!allowAnonymous || req.headers.origin) && req.headers.origin!==admin.origin) || req.headers['content-type']!=='application/json') {
       return send(res,403,{error:'只允许从管理页面发布'});
@@ -166,7 +168,14 @@ export async function createPublisher({root, adminOrigin, contentOrigin, adminKe
     const stream=createReadStream(path);
     stream.on('error',()=>res.destroy()); stream.pipe(res);
   });
-  return {management,viewer};
+  return {
+    management,viewer,
+    enableDelivery(service) {
+      delivery = service;
+      service.attach(management);
+      management.once('listening', service.startCleanup);
+    }
+  };
 }
 
 if (import.meta.main) {
@@ -174,8 +183,41 @@ if (import.meta.main) {
   const adminOrigin=process.env.MIAO_ADMIN_ORIGIN || 'http://localhost:'+adminPort;
   const contentOrigin=process.env.MIAO_CONTENT_ORIGIN || 'http://127.0.0.1:'+contentPort;
   if (!['http://localhost:'+adminPort,'http://127.0.0.1:'+contentPort].includes(adminOrigin) && !adminOrigin.startsWith('https://')) throw new Error('管理站生产环境必须使用 HTTPS');
-  const {management,viewer}=await createPublisher({root:process.env.MIAO_DATA_DIR || './miao-data',adminOrigin,contentOrigin,allowAnonymous:process.env.MIAO_ANONYMOUS==='1',adminKey:process.env.MIAO_ADMIN_KEY});
+  const root = process.env.MIAO_DATA_DIR || './miao-data';
+  const v2 = process.env.MIAO_V2 === '1';
+  const {management,viewer,enableDelivery}=await createPublisher({root,adminOrigin,contentOrigin,allowAnonymous:process.env.MIAO_ANONYMOUS==='1',adminKey:process.env.MIAO_ADMIN_KEY || (v2 ? randomBytes(32).toString('hex') : undefined)});
+  let delivery;
+  if (v2) {
+    const { createDelivery } = await import('./delivery.mjs');
+    const accounts = process.env.MIAO_ACCOUNTS_FILE ? JSON.parse(await readFile(process.env.MIAO_ACCOUNTS_FILE, 'utf8')) : {};
+    delivery = await createDelivery({
+      root: resolve(root), adminOrigin, accounts,
+      operatorKey: process.env.MIAO_OPERATOR_KEY_FILE ?
+        (await readFile(process.env.MIAO_OPERATOR_KEY_FILE, 'utf8')).trim() : process.env.MIAO_OPERATOR_KEY,
+      pausePublish: process.env.MIAO_PAUSE_PUBLISH === '1',
+      pauseClaim: process.env.MIAO_PAUSE_CLAIM === '1',
+      accountQuota: process.env.MIAO_ACCOUNT_QUOTA_BYTES === undefined ? undefined : Number(process.env.MIAO_ACCOUNT_QUOTA_BYTES),
+      storageQuota: process.env.MIAO_STORAGE_QUOTA_BYTES === undefined ? undefined : Number(process.env.MIAO_STORAGE_QUOTA_BYTES)
+    });
+    enableDelivery(delivery);
+  }
   const host=process.env.MIAO_BIND || '127.0.0.1';
-  management.listen(adminPort,host,()=>console.log('管理站：'+adminOrigin));
-  viewer.listen(contentPort,host,()=>console.log('内容站：'+contentOrigin));
+  const close = server => new Promise(done => server.close(done));
+  let stopping = false;
+  async function stop(error) {
+    if (stopping) return;
+    stopping = true;
+    if (error instanceof Error) {
+      console.error(error.message);
+      process.exitCode = 1;
+    }
+    await Promise.all([close(management), close(viewer)]);
+    await delivery?.close();
+  }
+  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, stop);
+  for (const server of [management, viewer]) server.on('error', stop);
+  viewer.listen(contentPort,host,()=>{
+    console.log('内容站：'+contentOrigin);
+    if (!stopping) management.listen(adminPort,host,()=>console.log('管理站：'+adminOrigin));
+  });
 }

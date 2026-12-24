@@ -1,39 +1,86 @@
-# 喵 · 静态作品发布首版
+# MIAO · 静态作品发布器
 
-面向团队和 Agent 的静态发布入口：把 Agent 生成的 HTML 小工具、工作坊作品或 Markdown 说明上传，换成可打开的路径链接。不改上级目录的静态工作台，不需要 npm 安装、数据库或构建。
+游客可以发布到 `/guest/<slug>`。浏览器保存单作品凭证，发布人可以备份，或登录后选择领取到 `/<space>/<slug>`。旧游客地址自动跳转，作品 ID、原目录和入口保持一致。作品通过空间路径公开，浏览器在无同源权限的沙箱中执行上传作品。
 
-## 运行
+## 本地运行
 
-需要 Node.js 24 或更新。先进入本目录，然后：
-
-```sh
-MIAO_ANONYMOUS=1 node server.mjs
-```
-
-浏览器打开 http://localhost:7070，无需注册。选择作品目录或单个 HTML/Markdown，点击发布。作品地址是 http://127.0.0.1:7071/作品路径/。文件存入 miao-data；重启服务后链接继续可用。发布使用固定路径，请换新路径重发，不覆盖已发布作品。
-
-目录入口：index.html 优先，否则用 index.md 或 README.md。单独上传 Markdown 也能发布；内置转换仅支持标题、段落、项目符号、围栏代码，原始 HTML 按文本显示。完整页面可直接上传 HTML。图片、CSS、JS 保留原相对路径；不改写以 / 开头的路径。首版不解压 ZIP、不执行构建、不支持 SSR 或后端数据库。单作品最多 300 文件、20 MiB。
-
-Agent 可直接提交目录，不需要账号或密钥：
+需要 Node.js 24 或更新。进入本目录后执行：
 
 ```sh
-node publish.mjs http://localhost:7070 ./我的作品 workshop-demo
+npm ci
+MIAO_V2=1 node server.mjs
 ```
 
-同一路径已占用返回 409；不覆盖。若客户端断线且结果未知，先打开指定路径核对，不自动重试或换名重复发布。
+打开 <http://localhost:7070>。游客发布无需账号。作品文件保存在 `miao-data/.v2`，不要把该目录暴露为静态目录。管理与发布使用同一个站点。受控资源位于 `/_content/<id>/`，便于同时撤销分享页和资源直链。
 
-## 部署到自有服务器
+试运行账号由运营人员预先配置，空间名固定。每个账号需要独立的高熵令牌。以下命令创建包含 `lin`、`kai` 的私有示例文件，示例文件应留在仓库外：
 
-将进程放在持久化目录运行。反代把两个独立域名分别指向管理端口 7070、作品端口 7071，使用 HTTPS，并设置：
-- MIAO_ADMIN_ORIGIN：管理站的完整 HTTPS origin。
-- MIAO_CONTENT_ORIGIN：不同主域名的内容站完整 HTTPS origin（必须事先指向你的服务器）。
-- MIAO_ANONYMOUS=1：启用匿名发布。不启用时，设置 MIAO_ADMIN_KEY（至少 16 字符）并以 team 登录；匿名 CLI 在该模式不可用。
-- MIAO_DATA_DIR：持久化数据目录，不进入代码库，并按需备份。
-- 可选 MIAO_ADMIN_PORT / MIAO_CONTENT_PORT / MIAO_BIND；默认只监听本机，反代上传限制至少 30 MiB。
+```sh
+umask 077
+accounts_file="$(mktemp)"
+node --input-type=module -e 'import {randomBytes} from "node:crypto"; const token=()=> "miao_account_" + randomBytes(32).toString("hex"); console.log(JSON.stringify({lin:token(),kai:token()}))' > "$accounts_file"
+MIAO_V2=1 MIAO_ACCOUNTS_FILE="$accounts_file" node server.mjs
+```
 
-作品内容站只读，不接管理身份或会话。作品的网址都是同一域名下的目录，浏览器通过 HTTP 响应头让上传的脚本运行在独立安全环境，不需要 iframe。页面能跑脚本和加载静态资源，但不能依赖同源登录、本地存储或 Service Worker。作品链接不是私有权限，知道地址就能访问；不要上传敏感资料。
+将各自的令牌私下交给对应账号负责人。网页登录使用空间名和令牌，服务端会话保存在 HttpOnly Cookie。更换或删除配置文件中的令牌后重启，旧令牌和旧会话失效。账号令牌可以通过 `MIAO_ACCOUNT_TOKEN` 或受限文件交给 CLI。游客凭证文件应私下交接。
 
-发布进程单实例运行，每分钟最多接收 30 次发布请求，最多 100 个作品，多实例共用数据目录不受支持。对公网开启匿名之前，在反代加单 IP 限速与上传体积限制，准备举报及人工下架流程；可暂停匿名开关，不要以清库代替人工下架。删除/下架未做 UI，运营者下架后重启可回收计数。发布可用不等于已经对公网开放。
+## Agent 与 API
+
+```sh
+export MIAO_URL=http://localhost:7070
+node publish.mjs publish ./dist --guest --path spring-demo --json
+node publish.mjs export w-实际作品ID --out /private/path/spring-demo.miao-key
+node publish.mjs import /private/path/spring-demo.miao-key
+node publish.mjs login --token-file /private/path/account-token
+node publish.mjs claim w-实际作品ID --path spring-demo --yes --json
+node publish.mjs publish ./manual --mine --entry README.md --path manual --json
+node publish.mjs list --mine --json
+node publish.mjs status w-实际作品ID --json
+node publish.mjs unpublish w-实际作品ID --yes --json
+node publish.mjs delete w-实际作品ID --yes --json
+```
+
+CLI 将凭证保存在按管理站区分的私有配置目录，默认 `~/.config/miao`，可用 `MIAO_CONFIG_DIR` 指定。发布前可加 `--dry-run` 只做本地检查。向远程 Agent 交付时用 `--receipt-out` 指定上传目录之外的新文件。标准输出为一个 JSON 对象，内含公开链接和凭证保存状态。网页可从“我的作品”导入凭证。
+
+路径冲突会保留暂存。可执行 `node publish.mjs commit <id> --path <new-slug> --json`，用新请求键提交现有暂存。显式允许自动改名时用 `--on-conflict suffix`。领取冲突需要手动确认新名称。请求结果未知时先执行 `status`，可用原 `--idempotency-key` 和原参数执行 `commit`。
+
+HTTP API 使用 JSON 和 Base64 文件字段，网页和 CLI 使用同一校验：
+
+| 方法与地址 | 请求与响应 |
+| --- | --- |
+| `GET /v1/paths/<slug>?space=guest` | 返回规范地址、可用性和名称建议。账号使用 `space=mine` |
+| `POST /v1/uploads` | 传 `space: "guest"` 或 `"mine"`、可选 `entry`、可选 `title` 和 `files: [{path,base64}]`。返回 ID、到期时间，游客只在此响应收到一次 `guest_token` |
+| `POST /v1/works/<id>/publish` | 传 `{ "path": "spring-demo" }` 和 `Idempotency-Key`。省略路径可自动生成。返回入口校验结果与公开链接 |
+| `GET /v1/works/<id>` | 返回状态、入口及清单。连接中断后先查询此接口 |
+| `GET /v1/me/works?offset=0` | 账号作品、用量和下一页偏移 |
+| `POST /v1/works/<id>/claim` | 使用账号授权、`X-Guest-Token` 及 `Idempotency-Key`，传 `{ "expected_space": "lin", "path": "spring-demo" }` |
+| `POST /v1/works/<id>/unpublish` | 同时撤销新旧地址和内容直链，下架仍计入用量 |
+| `DELETE /v1/works/<id>` | 放弃暂存或清理已下架作品，成功后释放字节，保留已使用路径 |
+| `POST /v1/reports` | 传分享链接或内容直链 `url` 及 `reason` |
+
+账号令牌和游客凭证可放在 `Authorization: Bearer <token>`。同时需要两者时把游客凭证放在 `X-Guest-Token`。网页通过同源会话和请求 Origin 校验授权。接口返回结构化 `error.code`、`error.message`、可选字段及 `request_id`。重试发布或领取时使用原请求键和原参数。变更参数后使用新键。限流响应带 `Retry-After`。
+
+## 试运行部署
+
+以单实例 Node 进程运行并挂载持久磁盘。反向代理将管理、作品和 `/_content/` 统一转发到发布端口，保留原始 Host，按 `Cache-Control: no-store` 直达源站。为 `/_content/` 保留响应级 CSP 和 CORS，代理上游时可剥离该路径上的 Cookie 和 Authorization。关闭代理缓存、CDN 缓存及旧响应兜底。
+
+| 配置 | 作用 |
+| --- | --- |
+| `MIAO_V2=1` | 启用发布器和管理界面 |
+| `MIAO_ADMIN_ORIGIN` | 单一公开站点，例如 `https://m.minapp.xin` |
+| `MIAO_DATA_DIR` | 私有持久目录。只授予发布进程读写权 |
+| `MIAO_ACCOUNTS_FILE` | 私有账号 JSON。形如 `{"lin":"miao_account_<64 个小写十六进制字符>"}` |
+| `MIAO_OPERATOR_KEY` | 可选运营令牌，格式为 `miao_operator_` 加 64 个小写十六进制字符 |
+| `MIAO_OPERATOR_KEY_FILE` | 从受限文件读取运营令牌，可用服务管理器注入 |
+| `MIAO_ADMIN_PORT` / `MIAO_BIND` | 默认 `7070` / `127.0.0.1`。旧版监听参数见下方 |
+| `MIAO_ACCOUNT_QUOTA_BYTES` / `MIAO_STORAGE_QUOTA_BYTES` | 默认每账号 500 MiB、全站 5 GiB |
+| `MIAO_PAUSE_PUBLISH=1` / `MIAO_PAUSE_CLAIM=1` | 独立暂停新增发布或领取，已有访问和下架仍可用 |
+
+代理允许管理上传请求最多 70 MiB，给公网入口配置按来源限流，并给内容请求设置独立并发限制。服务端默认每份作品最多 500 个文件、50 MiB，单文件最多 20 MiB。暂存 30 分钟到期，上传入口每分钟全站最多 30 次、并行 3 次。试运行先使用固定样例，监测 429、容量、响应时延和直链撤销。
+
+使用运营令牌查询 `GET /v1/operator/reports`、`GET /v1/operator/metrics`。复核时对 `POST /v1/operator/review/<report-id>` 提交 `{ "action": "block", "reason": "复核说明" }`。另可选 `dismiss`，或对运营隔离选 `restore`。运营隔离覆盖作品的新旧分享地址和所有直链。代理日志应排除凭证请求头、Cookie、请求体和查询参数。响应指标为当前进程累计值，重启会清零。
+
+停机备份整个持久目录，包含作品对象和路径占用记录。正常 SIGTERM 会退出并释放写锁。若进程被强制终止，核对 `.v2/writer.lock` 所记 PID 及确无其它实例后，才可以移除锁并重启。备份恢复时使用同一组域名。发布过的地址在下架和删除后仍保留占用。
 
 ## 验收
 
@@ -41,4 +88,8 @@ node publish.mjs http://localhost:7070 ./我的作品 workshop-demo
 node --test publisher.test.mjs
 ```
 
-人工演示：打开管理站，选含 index.html / app.js / images/ 的样例目录，发布并打开访客链接，检查脚本和图片加载；再发布 Markdown。关闭服务同目录重启，旧链接仍能打开。
+v2.1 的浏览器、CLI、API 和异常流程查看 [产品验收表](../docs/PRODUCT-REQUIREMENTS-v2.1.md#16首版验收用例--正常流程)。代理接通后，分别从干净浏览器、管理会话和外部网络打开分享地址。重点检查根相对资源、深层 Markdown 链接、领取后带查询参数和锚点的旧址，以及下架或隔离后的直链。
+
+## v1 兼容
+
+旧版内容端口由 `MIAO_CONTENT_PORT` 设置，默认 `7071`，已有部署可保留独立的 `MIAO_CONTENT_ORIGIN`。按旧方式运行 `MIAO_ANONYMOUS=1 node server.mjs`，浏览器访问原发布页，Agent 使用 `node publish.mjs http://localhost:7070 ./作品 workshop-demo`。已有作品继续由旧内容域的原地址读取。v2.1 服务可用 `MIAO_ADMIN_KEY` 启用团队旧入口 `/legacy`，保留 `/publish`。根目录静态工作台仍按原方式发布。
