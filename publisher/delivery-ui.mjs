@@ -83,18 +83,18 @@ addEventListener('storage', event => {
 });
 $('agent-command').textContent = 'node publish.mjs publish ./dist --base ' + location.origin + ' --guest --path spring-demo --json';
 
-function setSpace(value) {
+function setSpace(value, email = null) {
   if (space !== value && draft?.space !== value && draft?.space !== 'guest') draft = undefined;
   if (space !== value && draft?.space === 'guest') draft = undefined;
   space = value;
-  $('session').textContent = space ? space + ' · 退出' : '登录';
+  $('session').textContent = space ? (email || space) + ' · 退出' : '登录';
   showDraftControls();
   checkPath();
 }
 
 function login() {
-  message('', $('login-error'));
-  $('login').showModal();
+  if(document.body.dataset.oneauth!=='enabled'){message('尚未配置 OneAuth 登录。');return;}
+  location.assign('/auth/oneauth/start?return_to='+encodeURIComponent(location.pathname));
 }
 
 $('session').addEventListener('click', async () => {
@@ -104,21 +104,6 @@ $('session').addEventListener('click', async () => {
     setSpace(null);
     if (location.pathname === '/works') refreshLists();
   } catch (error) { message(error.message); }
-});
-$('login-form').addEventListener('submit', async event => {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const submit = form.querySelector('button');
-  submit.disabled = true;
-  try {
-    const data = await api('/session', { method: 'POST', body: Object.fromEntries(new FormData(form)) });
-    setSpace(data.space);
-    form.reset();
-    $('login').close();
-    if (location.pathname === '/works') refreshLists();
-    message('已登录 ' + data.space);
-  } catch (error) { message(error.message, $('login-error')); }
-  finally { submit.disabled = false; }
 });
 document.querySelectorAll('[data-close]').forEach(control => control.addEventListener('click', () => $(control.dataset.close).close()));
 $('login-required').addEventListener('click', login);
@@ -477,7 +462,7 @@ async function refreshLists() {
   try {
     const identity = await api('/session');
     if (version !== listsVersion) return;
-    setSpace(identity.space);
+    setSpace(identity.space,identity.email);
     const local = records();
     const mine = [];
     let response = { bytes: 0, quota: 0, next_offset: 0 };
@@ -641,5 +626,8 @@ $('report-form').addEventListener('submit', async event => {
   finally { submit.disabled = false; }
 });
 
+if(new URLSearchParams(location.search).get('login_error')==='oneauth'){
+  history.replaceState(null,'',location.pathname);message('OneAuth 登录未完成，请重新登录。');
+}
 showSection(location.pathname, false);
-api('/session').then(identity => setSpace(identity.space)).catch(error => message(error.message));
+api('/session').then(identity => setSpace(identity.space,identity.email)).catch(error => message(error.message));

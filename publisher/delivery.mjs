@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import http from 'node:http';
 import { releaseInfo } from './release.mjs';
+import { createOneAuth, identitySpace } from './oneauth.mjs';
 import { join, posix } from 'node:path';
 import { checkFiles, encodePath, ext, image, markdown, MiB, problem, renderMarkdown, rootAsset, routeStatic, types, validPath } from './files.mjs';
 import { now, offline, openStore, occupying, quota, random } from './store.mjs';
@@ -10,7 +11,7 @@ const expiresIn = 30 * 60_000;
 const accountAge = 12 * 60 * 60;
 const idPattern = /^w-[a-f0-9]{24}$/;
 const slugPattern = /^[a-z0-9][a-z0-9-]{1,46}[a-z0-9]$/;
-const reserved = new Set(['guest', 'api', 'login', 'logout', 'publish', 'apps', 'assets', 'admin', 'docs', 'v1', 'p', 'www', 'report', 'legacy', 'version']);
+const reserved = new Set(['guest', 'api', 'login', 'logout', 'publish', 'apps', 'assets', 'admin', 'docs', 'v1', 'p', 'www', 'report', 'legacy', 'version', 'auth']);
 const localhost = new Set(['localhost', '127.0.0.1']);
 const digest = value => createHash('sha256').update(value).digest('hex');
 const equalHash = (hash, value) => typeof hash === 'string' && typeof value === 'string' && value.length <= 256 &&
@@ -126,12 +127,13 @@ function bearer(req) {
 }
 
 export async function createDelivery({ root, adminOrigin, accounts = {}, operatorKey,
-  accountQuota = 500 * MiB, storageQuota = 5 * 1024 * MiB, pausePublish = false, pauseClaim = false }) {
+  accountQuota = 500 * MiB, storageQuota = 5 * 1024 * MiB, pausePublish = false, pauseClaim = false, oneauthIssuer = '', oneauthFetch = fetch }) {
   const admin = new URL(adminOrigin);
   const local = localhost.has(admin.hostname);
   if (!local && admin.protocol !== 'https:') {
     throw new Error('发布器须使用 HTTPS');
   }
+  const oneauth = oneauthIssuer ? createOneAuth({issuer: oneauthIssuer, adminOrigin: admin.origin, fetcher: oneauthFetch}) : null;
   const contentPath = id => '/_content/' + id;
   const contentURL = (id, path = '') => new URL(contentPath(id) + '/' + encodePath(path), admin);
   const tokens = new Map();
@@ -154,10 +156,14 @@ export async function createDelivery({ root, adminOrigin, accounts = {}, operato
     return '';
   });
   const {version, commit, versionLabel} = releaseInfo(JSON.parse(await readFile(new URL('./package.json', import.meta.url), 'utf8')).version, revision);
-  const template = resources.get('/delivery/delivery.html').replace('<!-- MIAO_RELEASE -->', versionLabel);
+  const template = resources.get('/delivery/delivery.html').replace('<!-- MIAO_RELEASE -->', versionLabel)
+    .replace('<!-- ONEAUTH_STATE -->', oneauth ? 'data-oneauth="enabled"' : 'data-oneauth="disabled"');
   const store = await openStore(root);
   const sessions = new Map();
   const cookie = local ? 'miao_session' : '__Host-miao_session';
+  const loginCookie = local ? 'miao_oneauth' : '__Host-miao_oneauth';
+  const loginCookieHeader = (value, age) => loginCookie + '=' + value + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + age + (local ? '' : '; Secure');
+  const cookieValue = (req, name) => req.headers.cookie?.split(';').map(pair => pair.trim()).find(pair => pair.startsWith(name + '='))?.slice(name.length + 1);
   const cookieHeader = (value, age) => cookie + '=' + value + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + age + (local ? '' : '; Secure');
   const sessionId = req => req.headers.cookie?.split(';').map(pair => pair.trim()).find(pair => pair.startsWith(cookie + '='))?.slice(cookie.length + 1);
   function account(req) {
@@ -165,6 +171,10 @@ export async function createDelivery({ root, adminOrigin, accounts = {}, operato
     if (token?.startsWith('miao_account_')) return tokens.get(digest(token));
     const session = sessions.get(sessionId(req));
     return session?.expires > Date.now() ? session.space : undefined;
+  }
+  function sessionEmail(req) {
+    const record = sessions.get(sessionId(req));
+    return record?.expires > Date.now() ? record.email ?? null : null;
   }
   function getAccount(req) {
     const space = account(req);
@@ -253,6 +263,7 @@ export async function createDelivery({ root, adminOrigin, accounts = {}, operato
   const seen = new Map();
 
   async function cleanup() {
+    oneauth?.cleanup();
     for (const [id, record] of sessions) if (record.expires <= Date.now()) sessions.delete(id);
     for (const [key, record] of rate) if (record.expires <= Date.now()) rate.delete(key);
     for (const [id, expiry] of seen) if (expiry <= Date.now()) seen.delete(id);
@@ -433,19 +444,8 @@ export async function createDelivery({ root, adminOrigin, accounts = {}, operato
       throw problem(403, 'ORIGIN_DENIED', '账号会话请求缺少来源');
     }
     if (pathname === '/v1/session') {
-      if (method === 'GET') return reply(res, 200, { space: account(req) ?? null });
-      if (method === 'POST') {
-        throttle('logins', 60);
-        const data = await json(req);
-        const space = typeof data.token === 'string' ? tokens.get(digest(data.token)) : undefined;
-        if (!space || space !== String(data.space).trim().toLowerCase()) throw loginRequired();
-        if (sessions.size >= 5000) throw problem(503, 'PUBLISH_UNAVAILABLE', '会话暂满');
-        sessions.delete(sessionId(req));
-        const id = random();
-        sessions.set(id, { space, expires: Date.now() + accountAge * 1000 });
-        res.setHeader('Set-Cookie', cookieHeader(id, accountAge));
-        return reply(res, 200, { space });
-      }
+      if (method === 'GET') return reply(res, 200, { space: account(req) ?? null, email: sessionEmail(req) });
+      if (method === 'POST') throw problem(405, 'ONEAUTH_REQUIRED', '网页登录请使用 OneAuth');
       if (method === 'DELETE') {
         sessions.delete(sessionId(req));
         res.setHeader('Set-Cookie', cookieHeader('', 0));
@@ -570,6 +570,28 @@ export async function createDelivery({ root, adminOrigin, accounts = {}, operato
         return true;
       }
       if (!readMethods.has(req.method)) throw problem(405, 'READ_ONLY', '该地址只读');
+      if (pathname === '/auth/oneauth/start' && oneauth && req.method === 'GET') {
+        throttle('logins', 60);
+        const {state, location} = oneauth.begin(route.params.get('return_to'));
+        res.writeHead(303, {Location: location, 'Set-Cookie': loginCookieHeader(state, 600)}); res.end(); return true;
+      }
+      if (pathname === '/auth/oneauth/callback' && oneauth && req.method === 'GET') {
+        // Callback data must never reach content URLs, error pages or the local session URL.
+        try {
+          throttle('logins', 60);
+          const states=route.params.getAll('state'), assertions=route.params.getAll('token');
+          if(states.length!==1||assertions.length!==1)throw Error('invalid callback');
+          const result=await oneauth.complete({state:states[0],cookie:cookieValue(req,loginCookie),token:assertions[0]});
+          if(sessions.size>=5000)throw Error('sessions full');
+          const space=await identitySpace(store,result.identity,[...tokens.values()]);
+          const id=random();sessions.delete(sessionId(req));
+          sessions.set(id,{space,email:result.email,expires:Date.now()+accountAge*1000});
+          res.writeHead(303,{Location:result.returnTo,'Set-Cookie':[cookieHeader(id,accountAge),loginCookieHeader('',0)]});res.end();return true;
+        } catch {
+          res.writeHead(303,{Location:'/works?login_error=oneauth','Set-Cookie':loginCookieHeader('',0)});res.end();return true;
+        }
+      }
+      if (pathname.startsWith('/auth/oneauth/')) throw denied();
       if (pathname === '/version') {
         reply(res, 200, { version, commit });
         return true;

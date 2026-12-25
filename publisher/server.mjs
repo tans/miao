@@ -192,6 +192,7 @@ if (import.meta.main) {
     const accounts = process.env.MIAO_ACCOUNTS_FILE ? JSON.parse(await readFile(process.env.MIAO_ACCOUNTS_FILE, 'utf8')) : {};
     delivery = await createDelivery({
       root: resolve(root), adminOrigin, accounts,
+      oneauthIssuer: process.env.MIAO_ONEAUTH_ISSUER ?? (new URL(adminOrigin).origin === "https://m.minapp.xin" ? "https://oneauth.minapp.xin" : ""),
       operatorKey: process.env.MIAO_OPERATOR_KEY_FILE ?
         (await readFile(process.env.MIAO_OPERATOR_KEY_FILE, 'utf8')).trim() : process.env.MIAO_OPERATOR_KEY,
       pausePublish: process.env.MIAO_PAUSE_PUBLISH === '1',

@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/delivery/delivery.css">
   <script type="module" src="/delivery/delivery-ui.mjs"></script>
 </head>
-<body>
+<body <!-- ONEAUTH_STATE -->>
   <header class="site-header">
     <div class="header-inner navbar">
       <a class="brand" href="/" aria-label="静态作品发布首页"><span class="brand-mark" aria-hidden="true">m</span></a>
@@ -105,7 +105,7 @@
         <li><code>POST /v1/uploads</code> 提交 JSON，包含 <code>space</code>、可选 <code>entry</code> 和 <code>files</code>。每个文件使用 <code>path</code> 与 <code>base64</code>。</li>
         <li><code>POST /v1/works/{id}/publish</code> 提交 <code>path</code> 和 <code>Idempotency-Key</code>。游客使用单作品凭证，个人作品使用账号令牌。</li>
         <li><code>GET /v1/works/{id}</code> 查询入口、文件清单和最终状态。</li>
-        <li><code>POST /v1/works/{id}/claim</code> 使用账号令牌和 <code>X-Guest-Token</code>，确认 <code>expected_space</code> 及新路径。</li>
+        <li><code>POST /v1/works/{id}/claim</code> 使用有效账号授权（网页 OneAuth 会话或已有 CLI 凭证）和 <code>X-Guest-Token</code>，确认 <code>expected_space</code> 及新路径。</li>
       </ul>
       <p><a href="https://github.com/tans/miao/tree/main/publisher#agent-与-api" rel="noreferrer">查看 CLI 命令和 API 示例</a></p></section>
     </section>
@@ -122,19 +122,6 @@
       <small><!-- MIAO_RELEASE --></small>
     </footer>
   </main>
-  <dialog class="modal" id="login">
-    <form class="modal-box" id="login-form">
-      <h2>登录个人空间</h2>
-      <label>空间名<input class="input input-sm" name="space" required autocomplete="username"></label>
-      <label>账号令牌<input class="input input-sm" name="token" type="password" required autocomplete="current-password"></label>
-      <p class="muted">试运行账号由管理员提供。登录后可以选择领取本机游客作品。</p>
-      <p id="login-error" role="status" hidden></p>
-      <div class="actions">
-        <button class="primary btn btn-sm btn-primary">登录</button>
-        <button class="btn btn-sm" type="button" data-close="login">取消</button>
-      </div>
-    </form>
-  </dialog>
   <dialog class="modal" id="confirm">
     <form class="modal-box" id="confirm-form">
       <h2 id="confirm-title"></h2>

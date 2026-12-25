@@ -110,3 +110,6 @@ pre { padding: 10px; overflow: auto; border-radius: 8px; background: #f3f5f8; bo
   .panel,.drop { padding: 16px; }
   .filters { grid-template-columns: minmax(0, 1fr) minmax(7rem, 9rem); gap: 8px; }
 }
+
+/* Compact authenticated account label. */
+#session{max-width:min(44vw,260px);overflow-wrap:anywhere}
