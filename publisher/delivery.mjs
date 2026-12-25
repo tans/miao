@@ -9,7 +9,7 @@ const expiresIn = 30 * 60_000;
 const accountAge = 12 * 60 * 60;
 const idPattern = /^w-[a-f0-9]{24}$/;
 const slugPattern = /^[a-z0-9][a-z0-9-]{1,46}[a-z0-9]$/;
-const reserved = new Set(['guest', 'api', 'login', 'logout', 'publish', 'apps', 'assets', 'admin', 'docs', 'v1', 'p', 'www', 'report', 'legacy']);
+const reserved = new Set(['guest', 'api', 'login', 'logout', 'publish', 'apps', 'assets', 'admin', 'docs', 'v1', 'p', 'www', 'report', 'legacy', 'version']);
 const localhost = new Set(['localhost', '127.0.0.1']);
 const digest = value => createHash('sha256').update(value).digest('hex');
 const equalHash = (hash, value) => typeof hash === 'string' && typeof value === 'string' && value.length <= 256 &&
@@ -148,6 +148,17 @@ export async function createDelivery({ root, adminOrigin, accounts = {}, operato
 
   const resources = new Map(await Promise.all(['delivery.html', 'delivery-ui.mjs', 'delivery.css', 'frame.js'].map(async filename =>
     ['/delivery/' + filename, await readFile(new URL(filename, import.meta.url), 'utf8')])));
+  const revision = await readFile(new URL('./REVISION', import.meta.url), 'utf8').catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+    return '';
+  });
+  const commit = revision.trim() || null;
+  if (commit && !/^[a-f0-9]{40}$/.test(commit)) throw new Error('无效的发布提交号');
+  const version = commit?.slice(0, 8) ?? '开发版';
+  const versionLabel = commit
+    ? '<a href="https://github.com/tans/miao/commit/' + commit + '" title="' + commit + '">版本 ' + version + '</a>'
+    : '版本 ' + version;
+  const template = resources.get('/delivery/delivery.html').replace('<!-- MIAO_RELEASE -->', versionLabel);
   const store = await openStore(root);
   const sessions = new Map();
   const cookie = local ? 'miao_session' : '__Host-miao_session';
@@ -563,7 +574,10 @@ export async function createDelivery({ root, adminOrigin, accounts = {}, operato
         return true;
       }
       if (!readMethods.has(req.method)) throw problem(405, 'READ_ONLY', '该地址只读');
-      const template = resources.get('/delivery/delivery.html');
+      if (pathname === '/version') {
+        reply(res, 200, { version, commit });
+        return true;
+      }
       if (['/', '/works', '/report', '/agent'].includes(pathname)) {
         res.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'");
         reply(res, 200, template, 'text/html; charset=utf-8');

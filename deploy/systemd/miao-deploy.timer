@@ -1,0 +1,11 @@
+[Unit]
+Description=Reconcile MIAO deployment with GitHub main
+
+[Timer]
+OnActiveSec=5min
+OnUnitInactiveSec=5min
+AccuracySec=15s
+Unit=miao-deploy.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,16 @@
+[Unit]
+Description=Deploy MIAO publisher from GitHub main
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bash /data/hook/miao/deploy.sh
+TimeoutStartSec=10min
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/data/hook/miao /srv/miao-publisher
+CacheDirectory=miao-deploy
+Environment=npm_config_cache=/var/cache/miao-deploy/npm
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

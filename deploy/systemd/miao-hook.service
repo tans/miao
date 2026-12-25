@@ -1,0 +1,21 @@
+[Unit]
+Description=MIAO GitHub webhook receiver
+After=network.target
+
+[Service]
+User=miao-hook
+Group=miao-hook
+LoadCredential=secret:/etc/miao-publisher/github-webhook-secret
+Environment=MIAO_HOOK_SECRET_FILE=/run/credentials/miao-hook.service/secret
+ExecStart=/usr/bin/node /data/hook/miao/webhook.mjs
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/data/hook/miao/inbox
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
