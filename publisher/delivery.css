@@ -129,7 +129,7 @@ pre { padding: 10px; overflow: auto; border-radius: 8px; background: #f3f5f8; bo
 .work-details dd { margin: 0; overflow-wrap: anywhere; }
 .work-row .work-meta { gap: 8px 12px; }
 .work-row .actions { border-top: 1px solid var(--line); padding-top: 12px; }
-#space-body .panel { margin-top: 14px; }
+#settings .panel { margin-top: 14px; }
 #rename-space .actions input { flex: 1; min-width: 0; max-width: 350px; }
 
 .work-tabs { display: flex; align-items:center; gap: 4px; border-bottom: 1px solid var(--line); padding-bottom: 5px; flex-wrap: wrap; margin-bottom: 16px; }

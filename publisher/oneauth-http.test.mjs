@@ -45,7 +45,9 @@ test('OneAuth web login, personal space, guest claim and restart',async()=>{
   assert.deepEqual([...home.matchAll(/data-work-tab="([^"]+)"/g)].map(m=>m[1]),['online','unpublished','deleted','guest']);
   assert.doesNotMatch(home.match(/<nav[\s\S]*?<\/nav>/)[0],/Agent 接入/);
   assert.match(home,/class="session-options"[\s\S]*?Agent 接入/);assert.doesNotMatch(home,/login-form|导入游客凭证|id="search"|id="filter"/);
-  for(const path of ['/space','/settings'])assert.equal((await request(path)).status,200);
+  const oldSpacePage=await request('/space');assert.equal(oldSpacePage.status,302);assert.equal(oldSpacePage.headers.get('location'),'/settings');
+  assert.equal((await request('/settings')).status,200);assert.doesNotMatch(home,/id="space"|href="\/space"|summary-claim/);
+  assert.match(home,/<section id="settings"[\s\S]*?id="account-tools"[\s\S]*?id="token-view"/);
   assert.equal((await post('/v1/session',{space:'old-team',token:legacy})).status,405);
   assert.equal((await(await request('/v1/session',{headers:{authorization:'Bearer '+legacy}})).json()).space,'old-team');
   const guest=await(await post('/v1/uploads',{space:'guest',files:[{path:'index.html',base64:Buffer.from('<h1>Test</h1>').toString('base64')}]})).json();

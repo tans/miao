@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const keyPrefix = 'miao.guest.v1.';
-const sections = { '/': 'publish', '/works': 'works', '/space': 'space', '/settings': 'settings', '/agent': 'agent', '/report': 'report' };
+const sections = { '/': 'publish', '/works': 'works', '/settings': 'settings', '/agent': 'agent', '/report': 'report' };
 const labels = { staged:'未发布', publishing:'发布中', published: '在线', offline: '已下架', deleting: '清理中', blocked: '已隔离', deleted: '已删除' };
 const docType = /\.(?:html?|md|markdown)$/i;
 const pictureType = /\.(?:png|jpe?g|gif|webp|avif|ico)$/i;
@@ -69,8 +69,8 @@ function showSection(path, push = true) {
     if (link.dataset.section === section) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   });
-  if (section === 'works' || section === 'space') refreshLists();
-  if (section === 'space' && space && currentEmail) loadTokenInfo();
+  if (section === 'works') refreshLists();
+  if (section === 'settings' && space && currentEmail) loadTokenInfo();
   if (section === 'report') $('report-form').elements.url.value = new URLSearchParams(location.search).get('url') ?? '';
 }
 
@@ -167,10 +167,8 @@ function setSpace(value, email = null) {
   }
   currentEmail = email;
   const signedIn = !!value && !!email;
-  $('space-body').hidden = !signedIn;
-  $('space-login').hidden = signedIn;
+  $('account-tools').hidden = !signedIn;
   $('settings-login').hidden = signedIn;
-  $('space-heading').textContent = value ?? '';
   $('rename-space').hidden = !signedIn;
   if (space !== value && draft?.space !== value && draft?.space !== 'guest') draft = undefined;
   if (space !== value && draft?.space === 'guest') draft = undefined;
@@ -284,7 +282,6 @@ function login() {
 }
 
 $('session').addEventListener('click', login);
-$('space-login-btn').addEventListener('click', login);
 $('settings-login-btn').addEventListener('click', login);
 $('works-login-btn').addEventListener('click', login);
 document.addEventListener('click', event => {
@@ -301,7 +298,7 @@ $('logout').addEventListener('click', async () => {
     await api('/session', { method: 'DELETE' });
     setSpace(null);
     listsVersion++; lists={mine:[],guest:[],bytes:0,quota:0};drawLists();
-    if (['/works','/space'].includes(location.pathname)) refreshLists();
+    if (location.pathname === '/works') refreshLists();
   } catch (error) { message(error.message); }
 });
 document.querySelectorAll('[data-close]').forEach(control => control.addEventListener('click', () => $(control.dataset.close).close()));
@@ -772,7 +769,6 @@ function drawLists() {
   $('personal').hidden=workTab==='guest'||!space;
   $('guest-group').hidden=workTab!=='guest';
   $('works-login').hidden=!!space||workTab==='guest';
-  $('personal-usage').textContent=(space??'')+' · '+lists.mine.filter(w=>!['deleted','expired'].includes(w.status)).length+' 份 · '+bytes(lists.bytes)+' / '+bytes(lists.quota);
   $('guest-usage').textContent=lists.guest.length+' 份 · '+bytes(lists.guest.reduce((total,work)=>total+work.bytes,0));
   draw('personal-list',workTab==='guest'?[]:groups[workTab]);
   draw('guest-list',workTab==='guest'?groups.guest:[]);
@@ -832,4 +828,4 @@ if(new URLSearchParams(location.search).get('login_error')==='oneauth'){
 }
 setSpace(null);
 showSection(location.pathname, false);
-if (!['/works','/space'].includes(location.pathname)) api('/session').then(identity => setSpace(identity.space,identity.email)).catch(error => message(error.message));
+if (location.pathname !== '/works') api('/session').then(identity => setSpace(identity.space,identity.email)).catch(error => message(error.message));

@@ -20,7 +20,6 @@
       <details class="session-menu" id="session-menu" hidden>
         <summary class="btn btn-sm btn-ghost session-btn" id="session-summary" title="账号菜单"><span id="session-email"></span></summary>
         <div class="session-options">
-          <a class="btn btn-sm btn-ghost" href="/space" data-section="space">空间</a>
           <a class="btn btn-sm btn-ghost" href="/settings" data-section="settings">设置</a>
           <a class="btn btn-sm btn-ghost" href="/agent" data-section="agent">Agent 接入</a>
           <button class="btn btn-sm btn-ghost" type="button" id="logout">退出登录</button>
@@ -96,20 +95,8 @@
       <section class="work-group" id="guest-group" hidden><p class="muted" id="guest-usage"></p><ul class="works-list" id="guest-list"></ul></section>
       <p id="works-login" class="muted" hidden>登录后查看你的空间。 <button class="btn btn-sm btn-primary" type="button" id="works-login-btn">登录</button></p>
     </section>
-    <section id="space" hidden>
-      <div class="section-head"><h1>空间</h1><a href="/settings" data-section="settings">设置</a></div>
-      <p id="space-login" class="muted">请先登录。 <button class="btn btn-sm btn-primary" type="button" id="space-login-btn">登录</button></p>
-      <div id="space-body" hidden>
-        <section class="panel card card-border"><h2 id="space-heading"></h2><p class="muted" id="personal-usage"></p><a href="/works" data-section="works">查看空间</a></section>
-        <section id="account-tools" class="panel card card-border">
-          <h2>API Token</h2><p class="muted">用于本机 Agent 发布到你的空间。</p>
-          <p id="token-status" class="muted" role="status">尚未检查</p>
-          <div class="actions"><button id="token-view" type="button" class="btn btn-sm btn-primary" disabled>查看 Token</button><button id="token-issue" type="button" class="btn btn-sm">生成 Token</button><button id="token-revoke" type="button" class="btn btn-sm" disabled>撤销</button></div>
-        </section>
-      </div>
-    </section>
     <section id="settings" hidden>
-      <div class="section-head"><h1>设置</h1><a href="/space" data-section="space">空间</a></div>
+      <div class="section-head"><h1>设置</h1></div>
       <p id="settings-login" class="muted">请先登录。 <button class="btn btn-sm btn-primary" type="button" id="settings-login-btn">登录</button></p>
       <form id="rename-space" class="panel card card-border" hidden>
         <h2>空间名称</h2>
@@ -121,6 +108,11 @@
         <p class="muted" id="space-rules">首次登录自动分配。改名时自动补上 u- 前缀，旧内容链接仍可访问。</p>
         <p id="rename-status" role="status" hidden></p>
       </form>
+      <section id="account-tools" class="panel card card-border" hidden>
+          <h2>API Token</h2><p class="muted">用于本机 Agent 发布到你的空间。</p>
+          <p id="token-status" class="muted" role="status">尚未检查</p>
+          <div class="actions"><button id="token-view" type="button" class="btn btn-sm btn-primary" disabled>查看 Token</button><button id="token-issue" type="button" class="btn btn-sm">生成 Token</button><button id="token-revoke" type="button" class="btn btn-sm" disabled>撤销</button></div>
+        </section>
     </section>
     <section id="agent" hidden>
       <h1>Agent 接入</h1>
@@ -129,13 +121,13 @@
       <p class="muted">示例需要 curl 和 jq，并从当前目录读取 index.html。</p>
       <div class="actions">
         <button class="btn btn-sm btn-primary" type="button" id="agent-copy">复制 Agent 提示词</button>
-        <a href="/space" data-section="space" id="agent-token-tools" hidden>管理 API Token</a>
+        <a href="/settings" data-section="settings" id="agent-token-tools" hidden>管理 API Token</a>
       </div>
       <pre><code id="agent-command"></code></pre>
       <h2>HTTP API</h2>
       <ul>
         <li><code>POST /v1/uploads</code> 提交 JSON，包含 <code>space</code>、可选 <code>entry</code> 和 <code>files</code>。每个文件使用 <code>path</code> 与 <code>base64</code>。</li>
-        <li><code>POST /v1/works/{id}/publish</code> 提交 <code>path</code> 和 <code>Idempotency-Key</code>。游客使用单内容凭证，个人内容使用账号令牌。</li>
+        <li><code>POST /v1/works/{id}/publish</code> 提交 <code>path</code> 和 <code>Idempotency-Key</code>。游客使用单次发布凭证，个人内容使用账号令牌。</li>
         <li><code>GET /v1/works/{id}</code> 查询入口、文件清单和最终状态。</li>
         <li><code>POST /v1/works/{id}/claim</code> 使用有效账号授权（OneAuth 会话或个人 API Token）和 <code>X-Guest-Token</code>，确认 <code>expected_space</code> 及新路径。</li>
       </ul>

@@ -691,7 +691,8 @@ export async function createDelivery({ root, adminOrigin, accounts = {}, operato
         reply(res, 200, { version, commit });
         return true;
       }
-      if (['/', '/works', '/space', '/settings', '/report', '/agent'].includes(pathname)) {
+      if (pathname === '/space') { res.writeHead(302,{Location:'/settings'});res.end();return true; }
+      if (['/', '/works', '/settings', '/report', '/agent'].includes(pathname)) {
         res.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'");
         reply(res, 200, template, 'text/html; charset=utf-8');
         return true;
