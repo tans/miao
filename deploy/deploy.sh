@@ -4,7 +4,7 @@ umask 022
 
 hook=/data/hook/miao
 app=/srv/miao-publisher
-repository=https://github.com/tans/miao.git
+repo=tans/miao
 upstream=http://127.0.0.1:17670
 service=miao-publisher.service
 
@@ -32,12 +32,17 @@ cleanup() {
 }
 trap cleanup EXIT
 
-mirror=$hook/main.git
-if [[ ! -d "$mirror/objects" ]]; then
-  git init --bare --quiet "$mirror"
-fi
-git --git-dir="$mirror" fetch --no-tags --depth=1 "$repository" '+refs/heads/main:refs/heads/main'
-commit=$(git --git-dir="$mirror" rev-parse --verify 'refs/heads/main^{commit}')
+download() {
+  curl -fsS --connect-timeout 5 --max-time 30 --retry 2 --retry-max-time 60 "$@"
+}
+
+reference=$(download -H 'Accept: application/vnd.github+json' -H 'Cache-Control: no-cache' "https://api.github.com/repos/$repo/git/ref/heads/main")
+commit=$(node -e '
+  const ref = JSON.parse(process.argv[1]);
+  const sha = ref.object?.sha;
+  if (ref.ref !== "refs/heads/main" || ref.object.type !== "commit" || !/^[a-f0-9]{40}$/.test(sha ?? "")) process.exit(1);
+  console.log(sha);
+' "$reference")
 target=$app/releases/$commit/publisher
 
 healthy() {
@@ -65,7 +70,9 @@ fi
 
 if [[ ! -d "$target" ]]; then
   build=$(mktemp -d "$app/releases/.miao-build.XXXXXX")
-  git --git-dir="$mirror" archive "$commit" publisher | tar -xf - -C "$build"
+  download -o "$build/source.tar.gz" "https://codeload.github.com/$repo/tar.gz/$commit"
+  tar -xzf "$build/source.tar.gz" --strip-components=1 -C "$build" "miao-$commit/publisher"
+  unlink "$build/source.tar.gz"
   npm ci --prefix "$build/publisher" --omit=dev --ignore-scripts --no-audit --no-fund
   printf '%s\n' "$commit" > "$build/publisher/REVISION"
   chmod 0755 "$build"
