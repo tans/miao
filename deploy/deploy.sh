@@ -12,8 +12,10 @@ exec 9>"$hook/deploy.lock"
 flock 9
 # A push arriving during the deploy can create a fresh pending marker. The
 # timer fetches main again after failures or missed webhook deliveries.
+from_push=false
 if [[ -e "$hook/inbox/pending" ]]; then
   unlink "$hook/inbox/pending"
+  from_push=true
 fi
 
 build=
@@ -36,13 +38,28 @@ download() {
   curl -fsS --connect-timeout 5 --max-time 30 --retry 2 --retry-max-time 60 "$@"
 }
 
-reference=$(download -H 'Accept: application/vnd.github+json' -H 'Cache-Control: no-cache' "https://api.github.com/repos/$repo/git/ref/heads/main")
-commit=$(node -e '
-  const ref = JSON.parse(process.argv[1]);
-  const sha = ref.object?.sha;
-  if (ref.ref !== "refs/heads/main" || ref.object.type !== "commit" || !/^[a-f0-9]{40}$/.test(sha ?? "")) process.exit(1);
-  console.log(sha);
-' "$reference")
+main_revision() {
+  local reference
+  # Avoid a cached ref after a push. The archive itself is immutable by SHA.
+  reference=$(download -H 'Accept: application/vnd.github+json' -H 'Cache-Control: no-cache' \
+    "https://api.github.com/repos/$repo/git/ref/heads/main?deploy_check=$(date +%s%N)") || return
+  node -e '
+    const ref = JSON.parse(process.argv[1]);
+    const sha = ref.object?.sha;
+    if (ref.ref !== "refs/heads/main" || ref.object?.type !== "commit" || !/^[a-f0-9]{40}$/.test(sha ?? "")) process.exit(1);
+    console.log(sha);
+  ' "$reference"
+}
+
+previous=$(readlink "$app/current")
+commit=$(main_revision)
+if $from_push; then
+  for delay in 1 2 4; do
+    if [[ "$previous" != "$app/releases/$commit/publisher" ]]; then break; fi
+    sleep "$delay"
+    commit=$(main_revision)
+  done
+fi
 target=$app/releases/$commit/publisher
 
 healthy() {
@@ -51,7 +68,6 @@ healthy() {
     node -e 'const v = JSON.parse(process.argv[1]); process.exit(v.commit === process.argv[2] ? 0 : 1);' "$info" "$commit"
 }
 
-previous=$(readlink "$app/current")
 if [[ ! -L "$hook/last-good" ]]; then
   ln -s -- "$previous" "$hook/last-good"
 fi
