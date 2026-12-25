@@ -774,8 +774,6 @@ function drawLists() {
   $('works-login').hidden=!!space||workTab==='guest';
   $('personal-usage').textContent=(space??'')+' · '+lists.mine.filter(w=>!['deleted','expired'].includes(w.status)).length+' 份 · '+bytes(lists.bytes)+' / '+bytes(lists.quota);
   $('guest-usage').textContent=lists.guest.length+' 份 · '+bytes(lists.guest.reduce((total,work)=>total+work.bytes,0));
-  const claimable=lists.guest.filter(work=>work.status==='published').length;
-  message(space&&claimable&&workTab!=='guest'?'本浏览器有 '+claimable+' 份游客内容可领取，请打开游客标签。':'',$('summary-claim'));
   draw('personal-list',workTab==='guest'?[]:groups[workTab]);
   draw('guest-list',workTab==='guest'?groups.guest:[]);
 }
