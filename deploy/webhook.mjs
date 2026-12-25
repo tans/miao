@@ -27,7 +27,7 @@ async function enqueue() {
 
 async function receive(req, res) {
   const reply = status => res.writeHead(status, { 'Cache-Control': 'no-store' }).end();
-  if (req.url !== '/data/hook') return reply(404);
+  if (req.url !== '/hooks/miao') return reply(404);
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return reply(405);
