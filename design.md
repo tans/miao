@@ -27,3 +27,7 @@ MIAO 是静态作品交付工具：让用户迅速上传、得到可分享链接
 
 ## 组件与依赖
 使用 DaisyUI 5.7.0 正版 MIT 发布 CSS 的本地组件子集：btn / input / select / textarea / card / alert / badge / checkbox / modal / navbar。原组件块未经修改，主题 token 与密度覆写在 `publisher/delivery.css`；`publisher/daisyui.css` 为从现有 Minapp COSEEK vendored DaisyUI 5.7.0 完整 CSS 提取的精确规则子集，保留对应 MIT `publisher/daisyui.LICENSE`。源完整 CSS SHA-256: `f3be490f8c579a2dec7eee522f6a34326f803f481de965d5c79a61e2c484810a`。通过同源静态路由提供，无 npm 依赖、运行时 CDN 或第三方脚本，不改变现有 CSP。
+
+
+## 品牌展示
+官网前台只显示小写 m Logo，不再显示 MIAO 字样；浏览器标题采用功能名称。仓库/API/原有作品链接和凭证格式保持不变。页脚展示独立数字产品版本及可选构建提交号。

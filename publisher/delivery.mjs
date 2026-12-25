@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import http from 'node:http';
+import { releaseInfo } from './release.mjs';
 import { join, posix } from 'node:path';
 import { checkFiles, encodePath, ext, image, markdown, MiB, problem, renderMarkdown, rootAsset, routeStatic, types, validPath } from './files.mjs';
 import { now, offline, openStore, occupying, quota, random } from './store.mjs';
@@ -152,12 +153,7 @@ export async function createDelivery({ root, adminOrigin, accounts = {}, operato
     if (error.code !== 'ENOENT') throw error;
     return '';
   });
-  const commit = revision.trim() || null;
-  if (commit && !/^[a-f0-9]{40}$/.test(commit)) throw new Error('无效的发布提交号');
-  const version = commit?.slice(0, 8) ?? '开发版';
-  const versionLabel = commit
-    ? '<a href="https://github.com/tans/miao/commit/' + commit + '" title="' + commit + '">版本 ' + version + '</a>'
-    : '版本 ' + version;
+  const {version, commit, versionLabel} = releaseInfo(JSON.parse(await readFile(new URL('./package.json', import.meta.url), 'utf8')).version, revision);
   const template = resources.get('/delivery/delivery.html').replace('<!-- MIAO_RELEASE -->', versionLabel);
   const store = await openStore(root);
   const sessions = new Map();
@@ -588,7 +584,7 @@ export async function createDelivery({ root, adminOrigin, accounts = {}, operato
         return true;
       }
       if (pathname === '/llms.txt') {
-        reply(res, 200, 'MIAO 静态发布\n\nAPI 与 CLI：' + new URL('/agent', admin).href + '\n', 'text/plain; charset=utf-8');
+        reply(res, 200, '静态作品发布\n\nAPI 与 CLI：' + new URL('/agent', admin).href + '\n', 'text/plain; charset=utf-8');
         return true;
       }
       if (pathname === '/legacy') return false;

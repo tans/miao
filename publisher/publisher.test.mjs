@@ -100,6 +100,8 @@ test('v2 静态发布工作台提供紧凑 DaisyUI 同源样式与原有入口',
       assert.doesNotMatch(response.headers.get('content-security-policy'),/https?:/);
       const html=await response.text();
       assert.match(html,/data-theme="light"/);
+      assert.doesNotMatch(html,/<title>MIAO|<span>MIAO<\/span>/);
+      assert.match(html,/aria-label="静态作品发布首页"/);
       assert.match(html,/href="\/delivery\/daisyui\.css"/);
       assert.match(html,/href="\/delivery\/delivery\.css"/);
       for (const id of ['drop','publication','login-form','guest-list','confirm-form','report-form']) {
@@ -114,7 +116,11 @@ test('v2 静态发布工作台提供紧凑 DaisyUI 同源样式与原有入口',
     assert.match(vendor,/\.btn\{@layer daisyui/);
     const theme=await(await fetch(origin+'/delivery/delivery.css')).text();
     assert.match(theme,/--color-primary:\s*#176bff/);
-    assert.equal((await fetch(origin+'/version')).status,200);
+    const info=await fetch(origin+'/version');
+    assert.equal(info.status,200);
+    const metadata=await info.json();
+    assert.match(metadata.version,/^\d+\.\d+\.\d+$/);
+    assert.match(await (await fetch(origin+'/')).text(),new RegExp('v'+metadata.version.replaceAll('.','\\.')));
   } finally {
     await new Promise(resolve=>management.close(resolve));
     await delivery.close();

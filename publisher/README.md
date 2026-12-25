@@ -93,3 +93,7 @@ v2.1 的浏览器、CLI、API 和异常流程查看 [产品验收表](../docs/PR
 ## v1 兼容
 
 旧版内容端口由 `MIAO_CONTENT_PORT` 设置，默认 `7071`，已有部署可保留独立的 `MIAO_CONTENT_ORIGIN`。按旧方式运行 `MIAO_ANONYMOUS=1 node server.mjs`，浏览器访问原发布页，Agent 使用 `node publish.mjs http://localhost:7070 ./作品 workshop-demo`。已有作品继续由旧内容域的原地址读取。v2.1 服务可用 `MIAO_ADMIN_KEY` 启用团队旧入口 `/legacy`，保留 `/publish`。根目录静态工作台仍按原方式发布。
+
+
+### 发布版本
+页脚显示 `publisher/package.json` 中的产品版本（如 v2.1.1）及部署提交号。`GET /version` 返回 `version`（数字版本）与 `commit`（完整 SHA；开发环境无 REVISION 时为 null）。发布应用变化时同步更新 package.json / package-lock.json，部署健康检查仍只比较 commit。
