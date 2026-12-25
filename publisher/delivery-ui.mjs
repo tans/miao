@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const keyPrefix = 'miao.guest.v1.';
-const sections = { '/': 'publish', '/works': 'works', '/agent': 'agent', '/report': 'report' };
+const sections = { '/': 'publish', '/works': 'works', '/space': 'space', '/settings': 'settings', '/agent': 'agent', '/report': 'report' };
 const labels = { published: '在线', offline: '已下架', deleting: '清理中', blocked: '已隔离', deleted: '已删除' };
 const docType = /\.(?:html?|md|markdown)$/i;
 const pictureType = /\.(?:png|jpe?g|gif|webp|avif|ico)$/i;
@@ -68,7 +68,8 @@ function showSection(path, push = true) {
     if (link.dataset.section === section) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   });
-  if (section === 'works') refreshLists();
+  if (section === 'works' || section === 'space') refreshLists();
+  if (section === 'space' && space && currentEmail) loadTokenInfo();
   if (section === 'report') $('report-form').elements.url.value = new URLSearchParams(location.search).get('url') ?? '';
 }
 
@@ -78,7 +79,6 @@ document.querySelectorAll('[data-section]').forEach(link => link.addEventListene
   message('');
   $('session-menu').open = false;
   showSection(link.getAttribute('href'));
-  if (link.id === 'agent-token-tools') $('account-tools').open = true;
 }));
 addEventListener('popstate', () => showSection(location.pathname, false));
 addEventListener('storage', event => {
@@ -136,10 +136,10 @@ function clearToken() {
   message('', $('token-feedback'));
   if ($('token-reveal').open) $('token-reveal').close();
 }
-function revealToken(token, automatic = false) {
+function revealToken(token, existing = false) {
   $('token-value').value = token;
-  $('token-intro').textContent = (automatic ? '已为你的个人空间生成默认 Token。' : '已为你的个人空间生成新 Token。')
-    + ' 请私下保存，关闭后可在我的空间轮换。将 Agent 提示词交给 Agent，并通过私有环境提供 MIAO_TOKEN。';
+  $('token-intro').textContent = (existing ? '当前有效 Token。' : '已为你的个人空间生成新 Token。')
+    + ' 请私下保存，通过私有环境提供 MIAO_TOKEN。';
   $('token-reveal').showModal();
 }
 $('token-done').addEventListener('click', clearToken);
@@ -158,15 +158,17 @@ function setSpace(value, email = null) {
     $('token-issue').textContent = '生成 Token';
     $('token-issue').disabled = false;
     $('token-revoke').disabled = true;
-    $('legacy-link-form').reset();
-    $('account-tools').open = false;
+    $('token-view').disabled = true;
     $('session-menu').open = false;
     $('space-name').value = value ?? '';
     message('', $('rename-status'));
   }
   currentEmail = email;
   const signedIn = !!value && !!email;
-  $('account-tools').hidden = !signedIn;
+  $('space-body').hidden = !signedIn;
+  $('space-login').hidden = signedIn;
+  $('settings-login').hidden = signedIn;
+  $('space-heading').textContent = value ?? '';
   $('rename-space').hidden = !signedIn;
   if (space !== value && draft?.space !== value && draft?.space !== 'guest') draft = undefined;
   if (space !== value && draft?.space === 'guest') draft = undefined;
@@ -192,7 +194,7 @@ async function initializeToken() {
     const info = await api('/me/token', { method: 'POST', body: { expected_space: space, default: true } });
     if (epoch !== credentialEpoch) return;
     showTokenInfo(info);
-    if (info.token) revealToken(info.token, true);
+
   } catch (error) {
     if (epoch === credentialEpoch) $('token-status').textContent = error.message;
   } finally {
@@ -202,7 +204,8 @@ async function initializeToken() {
 
 function showTokenInfo(info) {
   tokenActive=info.active;
-  $('token-status').textContent=info.active?'已有有效 Token（仅生成时显示）':'还未生成 Token';
+  $('token-status').textContent=info.active?(info.recoverable?'已有有效 Token':'正在升级 Token，如失败可重新生成'):'还未生成 Token';
+  $('token-view').disabled=!info.recoverable;
   $('token-issue').textContent=info.active?'重新生成':'生成 Token';
   $('token-revoke').disabled=!info.active;
 }
@@ -214,7 +217,14 @@ async function loadTokenInfo() {
   catch(error){if(epoch===credentialEpoch)$('token-status').textContent=error.message;}
   finally{if(epoch===credentialEpoch)$('token-issue').disabled=false;}
 }
-$('account-tools').addEventListener('toggle',()=>{if ($('account-tools').open && !$('token-issue').disabled) loadTokenInfo();});
+$('token-view').addEventListener('click',async()=>{
+  if(!space||!currentEmail)return;
+  const epoch=credentialEpoch;const expected=space;
+  $('token-view').disabled=true;
+  try{const info=await api('/me/token/reveal',{method:'POST',body:{expected_space:expected}});if(epoch===credentialEpoch)revealToken(info.token,true);}
+  catch(error){if(epoch===credentialEpoch)message(error.message);}
+  finally{if(epoch===credentialEpoch)await loadTokenInfo();}
+});
 $('token-issue').addEventListener('click',async()=>{
   if(!space||!currentEmail)return;
   if(tokenActive&&!window.confirm('重新生成将立即停用旧 Token，继续吗？'))return;
@@ -266,21 +276,14 @@ $('rename-space').addEventListener('submit', async event => {
     field.readOnly = false;
   }
 });
-$('legacy-link-form').addEventListener('submit',async event=>{
- event.preventDefault();if(!space||!currentEmail)return;
- const form=event.currentTarget,epoch=credentialEpoch;const data=new FormData(form);const submit=form.querySelector('button[type="submit"]');submit.disabled=true;
- try{const info=await api('/me/link-legacy',{method:'POST',body:{expected_space:space,space:String(data.get('space')).trim().toLowerCase(),token:String(data.get('token')).trim(),confirm:data.get('confirm')==='on'}});
-  form.reset();if(epoch===credentialEpoch){setSpace(info.space,info.email);message('已绑定原空间，旧链接保持不变。');refreshLists();}
- }catch(error){if(epoch===credentialEpoch)message(error.message);}
- finally{form.elements.token.value='';submit.disabled=false;}
-});
-
 function login() {
   if(document.body.dataset.oneauth!=='enabled'){message('尚未配置 OneAuth 登录。');return;}
   location.assign('/auth/oneauth/start?return_to='+encodeURIComponent(location.pathname));
 }
 
 $('session').addEventListener('click', login);
+$('space-login-btn').addEventListener('click', login);
+$('settings-login-btn').addEventListener('click', login);
 document.addEventListener('click', event => {
   if (!$('session-menu').contains(event.target)) $('session-menu').open = false;
 });
@@ -294,7 +297,8 @@ $('logout').addEventListener('click', async () => {
   try {
     await api('/session', { method: 'DELETE' });
     setSpace(null);
-    if (location.pathname === '/works') refreshLists();
+    listsVersion++; lists={mine:[],guest:[],bytes:0,quota:0};drawLists();
+    if (['/works','/space'].includes(location.pathname)) refreshLists();
   } catch (error) { message(error.message); }
 });
 document.querySelectorAll('[data-close]').forEach(control => control.addEventListener('click', () => $(control.dataset.close).close()));
@@ -699,30 +703,19 @@ function confirmWork(action, work) {
   $('confirm').showModal();
 }
 
-async function details(work, container) {
-  try {
-    const data = await api('/works/' + work.id, { token: work.receipt?.guest_token });
-    const info = node('dl');
-    for (const [label, value] of [['入口', data.entry], ['发布时间', new Date(data.published_at).toLocaleString()],
-      ['旧地址', data.previous_url], ['文件', data.manifest.map(item => item.path).join(' · ')]]) {
-      if (value) info.append(node('dt', label), node('dd', value));
-    }
-    container.replaceChildren(info);
-  } catch (error) { container.textContent = error.message; }
-}
-
 function card(work) {
   const item = node('li', undefined, 'card card-border work-row');
   const heading = node('h3');
-  const link = node('a', work.title);
+  const name=work.path.split('/').at(-1);
+  const link = node('a', name);
   link.href = work.url;
   link.target = '_blank';
   link.rel = 'noopener noreferrer';
-  heading.append(work.status === 'published' ? link : node('span', work.title));
+  heading.append(work.status === 'published' ? link : node('span', name));
   const meta = node('p', undefined, 'work-meta muted');
   meta.append(node('span', work.path), node('span', labels[work.status] ?? work.status,
     'badge badge-sm badge-soft ' + (work.status === 'published' ? 'badge-success' : work.status === 'blocked' ? 'badge-error' : work.status === 'deleting' ? 'badge-warning' : 'badge-ghost')),
-    node('span', bytes(work.bytes)));
+    node('span', bytes(work.bytes)), node('span', work.files + ' 个文件'));
   item.append(heading, meta);
   const controls = node('div', undefined, 'actions');
   if (work.receipt) {
@@ -734,20 +727,17 @@ function card(work) {
   }
   if (work.status === 'published') controls.append(button('下架', () => confirmWork('unpublish', work)));
   if (['offline', 'blocked', 'deleting'].includes(work.status)) controls.append(button('删除文件', () => confirmWork('delete', work)));
-  const disclose = node('details');
-  const info = node('div');
-  disclose.append(node('summary', '作品详情'), info);
-  disclose.addEventListener('toggle', () => { if (disclose.open) details(work, info); });
-  item.append(controls, disclose);
+  const info=node('dl',undefined,'work-details');
+  for(const [label,value] of [['入口',work.entry],['发布时间',work.published_at&&new Date(work.published_at).toLocaleString()],['旧地址',work.previous_url],['文件',work.manifest?.map(item=>item.path).join(' · ')]]) {
+    if(value)info.append(node('dt',label),node('dd',value));
+  }
+  item.append(info,controls);
   return item;
 }
 
 function drawLists() {
-  const query = $('search').value.trim().toLowerCase();
-  const status = $('filter').value;
   const draw = (id, works) => {
-    const filtered = works.filter(work => work.path.toLowerCase().includes(query) && (!status || work.status === status));
-    $(id).replaceChildren(...(filtered.length ? filtered.map(card) : [node('li', '暂无符合条件的作品', 'muted')]));
+    $(id).replaceChildren(...(works.length ? works.map(card) : [node('li', '暂无作品', 'muted')]));
   };
   $('personal').hidden = !space;
   $('personal-usage').textContent = (space ?? '') + ' · ' + lists.mine.length + ' 份 · ' + bytes(lists.bytes) + ' / ' + bytes(lists.quota);
@@ -757,8 +747,7 @@ function drawLists() {
   draw('personal-list', lists.mine);
   draw('guest-list', lists.guest);
 }
-$('search').addEventListener('input', drawLists);
-$('filter').addEventListener('change', drawLists);
+
 
 $('confirm-form').addEventListener('submit', async event => {
   event.preventDefault();
@@ -786,25 +775,6 @@ $('confirm-form').addEventListener('submit', async event => {
   } finally { submit.disabled = false; }
 });
 
-$('import').addEventListener('click', () => $('receipt-file').click());
-$('receipt-file').addEventListener('change', async event => {
-  const file = event.target.files[0];
-  event.target.value = '';
-  if (!file) return;
-  try {
-    if (file.size > 8192) throw new Error('凭证文件过大');
-    const receipt = JSON.parse(await file.text());
-    if (!receiptValid(receipt)) throw new Error('游客凭证格式无效');
-    const work = await api('/works/' + receipt.work_id, { token: receipt.guest_token });
-    const record = { work_id: work.id, guest_token: receipt.guest_token, guest_path: work.path, published_at: work.published_at };
-    if (!saveReceipt(record)) {
-      temporaryReceipts.set(work.id, record);
-      message('本次访问可使用该凭证。浏览器禁止长期保存，请保留原文件。');
-    } else message('游客凭证已导入');
-    refreshLists();
-  } catch (error) { message(error.message); }
-});
-
 $('report-form').addEventListener('submit', async event => {
   event.preventDefault();
   const form = event.currentTarget;
@@ -823,4 +793,4 @@ if(new URLSearchParams(location.search).get('login_error')==='oneauth'){
 }
 setSpace(null);
 showSection(location.pathname, false);
-if (location.pathname !== '/works') api('/session').then(identity => setSpace(identity.space,identity.email)).catch(error => message(error.message));
+if (!['/works','/space'].includes(location.pathname)) api('/session').then(identity => setSpace(identity.space,identity.email)).catch(error => message(error.message));

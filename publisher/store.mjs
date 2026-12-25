@@ -43,6 +43,17 @@ export async function openStore(root) {
     for (const name of await readdir(directory)) {
       if (name.startsWith('.catalog-')) await rm(join(directory, name), { force: true });
     }
+    // Keep a separate private key in the protected data directory, not the catalog.
+    const tokenKeyPath = join(directory, 'token-key');
+    let tokenKey;
+    try { tokenKey = await readFile(tokenKeyPath); }
+    catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      tokenKey = randomBytes(32);
+      await writeFile(tokenKeyPath, tokenKey, { flag: 'wx', mode: 0o600, flush: true });
+      await syncDirectory(directory);
+    }
+    if (tokenKey.length !== 32) throw new Error('个人 Token 密钥文件无效');
     let pending = Promise.resolve();
     async function save(next) {
       const temp = join(directory, '.catalog-' + random(8));
@@ -59,6 +70,7 @@ export async function openStore(root) {
     }
     return {
       get state() { return state; },
+      tokenKey,
       directory: id => join(objects, id),
       run(action) {
         const result = pending.then(() => action(structuredClone(state), save));

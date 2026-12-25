@@ -1,15 +1,34 @@
 // Personal credentials belong to a verified OneAuth identity and its stable space.
-import {createHash,randomBytes} from 'node:crypto';
+import {createHash,randomBytes,createCipheriv,createDecipheriv} from 'node:crypto';
 const hash=x=>createHash('sha256').update(x).digest('hex');
 const validToken=x=>typeof x==='string'&&/^miao_account_[a-f0-9]{64}$/.test(x);
 const own=(o,k)=>Object.hasOwn(o??{},k);
 function verifyOwner(state,identity,space){
  if(!/^[a-f0-9]{64}$/.test(identity||'')||state.oneauthIdentities?.[identity]!==space)throw Error('SPACE_CHANGED');
 }
+function seal(token,key,identity){
+ const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,iv);
+ cipher.setAAD(Buffer.from(identity));
+ const data=Buffer.concat([cipher.update(token,'utf8'),cipher.final()]);
+ return [iv,cipher.getAuthTag(),data].map(x=>x.toString('base64url')).join('.');
+}
+export function revealPersonal(store,identity,space){
+ verifyOwner(store.state,identity,space);
+ const record=store.state.oneauthTokens?.[space];
+ if(!record?.sealed)throw Error('TOKEN_NOT_RECOVERABLE');
+ try {
+  const [iv,tag,data]=record.sealed.split('.').map(x=>Buffer.from(x,'base64url'));
+  const decipher=createDecipheriv('aes-256-gcm',store.tokenKey,iv);
+  decipher.setAAD(Buffer.from(identity));decipher.setAuthTag(tag);
+  const token=Buffer.concat([decipher.update(data),decipher.final()]).toString('utf8');
+  if(!validToken(token)||hash(token)!==record.hash)throw Error('invalid token');
+  return token;
+ }catch{throw Error('TOKEN_NOT_RECOVERABLE');}
+}
 export function personalInfo(state,identity,space){
  verifyOwner(state,identity,space);
  const record=own(state.oneauthTokens,space)?state.oneauthTokens[space]:null;
- return {space,active:!!record,created_at:record?.created_at??null};
+ return {space,active:!!record,created_at:record?.created_at??null,recoverable:!!record?.sealed};
 }
 export function personalSpace(state,token){
  if(!validToken(token))return;
@@ -24,11 +43,13 @@ export function legacySpace(state,token,legacyTokens){
 export async function issuePersonal(store,identity,space,{replace=false,automatic=false}={}){
  return store.run(async(state,save)=>{
   verifyOwner(state,identity,space);state.oneauthTokens??={};
-  if(automatic&&(own(state.oneauthTokens,space)||own(state.oneauthTokenHistory,identity)))return personalInfo(state,identity,space);
-  if(own(state.oneauthTokens,space)&&!replace)throw Error('TOKEN_EXISTS');
+  const record=state.oneauthTokens[space];
+  // Upgrade a hash-only token once, when the owner signs in; revoked tokens stay revoked.
+  if(automatic&&(record?.sealed||(!record&&own(state.oneauthTokenHistory,identity))))return personalInfo(state,identity,space);
+  if(record&&!replace&&!(automatic&&!record.sealed))throw Error('TOKEN_EXISTS');
   const token='miao_account_'+randomBytes(32).toString('hex');
   (state.oneauthTokenHistory??={})[identity]=true;
-  state.oneauthTokens[space]={hash:hash(token),created_at:new Date().toISOString()};
+  state.oneauthTokens[space]={hash:hash(token),sealed:seal(token,store.tokenKey,identity),created_at:new Date().toISOString()};
   await save(state);
   return {...personalInfo(state,identity,space),token};
  });

@@ -21,7 +21,8 @@
       <details class="session-menu" id="session-menu" hidden>
         <summary class="btn btn-sm btn-ghost session-btn" id="session-summary" title="账号菜单"><span id="session-email"></span></summary>
         <div class="session-options">
-          <a class="btn btn-sm btn-ghost" href="/works" data-section="works">我的空间</a>
+          <a class="btn btn-sm btn-ghost" href="/space" data-section="space">我的空间</a>
+          <a class="btn btn-sm btn-ghost" href="/settings" data-section="settings">设置</a>
           <a class="btn btn-sm btn-ghost" href="/agent" data-section="agent">Agent 接入</a>
           <button class="btn btn-sm btn-ghost" type="button" id="logout">退出登录</button>
         </div>
@@ -87,38 +88,34 @@
     <section id="works" hidden>
       <div class="section-head"><h1>我的作品</h1></div>
       <p id="summary-claim" role="status" hidden></p>
-      <div class="actions">
-        <button class="btn btn-sm" type="button" id="import">导入游客凭证</button>
-        <input type="file" id="receipt-file" accept=".miao-key,application/json" hidden>
-      </div>
-      <div class="filters">
-        <label>搜索路径<input class="input input-sm" type="search" id="search" placeholder="例如 spring-demo"></label>
-        <label>作品状态
-          <select class="select select-sm" id="filter">
-            <option value="">全部</option><option value="published">在线</option>
-            <option value="offline">已下架</option><option value="blocked">已隔离</option><option value="deleted">已删除</option>
-          </select>
-        </label>
-      </div>
-      <section class="work-group" id="personal" hidden><h2>我的空间</h2><p class="muted" id="personal-usage"></p>
-        <form id="rename-space" class="space-form" hidden>
-          <label for="space-name">空间名</label>
-          <div class="actions">
-            <input id="space-name" class="input input-sm" minlength="3" maxlength="48" pattern="[a-z0-9][a-z0-9\-]{1,46}[a-z0-9]" autocomplete="off" spellcheck="false" required aria-describedby="space-rules">
-            <button class="btn btn-sm" type="submit">保存空间名</button>
-          </div>
-          <p class="muted" id="space-rules">3–48 个小写字母、数字或中间连字符。改名后旧作品链接会跳转到新地址，旧空间名会保留。</p>
-          <p id="rename-status" role="status" hidden></p>
-        </form>
-        <details id="account-tools" class="panel card card-border" hidden>
-          <summary>API Token</summary>
-          <p class="muted">用于本机 Agent 发布到自己的空间。令牌仅在生成时显示，一次只允许一个有效令牌。</p>
-          <p id="token-status" class="muted" role="status">尚未检查</p>
-          <div class="actions"><button id="token-issue" type="button" class="btn btn-sm btn-primary">生成 Token</button><button id="token-revoke" type="button" class="btn btn-sm" disabled>撤销</button></div>
-          <details><summary>绑定已有空间（可选）</summary><p class="muted">绑定前，当前空间须无作品及有效 API Token。绑定成功后，原作品链接保留，旧令牌失效。</p>
-          <form id="legacy-link-form"><label>原空间名<input name="space" class="input input-sm" required autocomplete="off"></label><label>原账号令牌<input name="token" type="password" class="input input-sm" required autocomplete="off"></label><label><input name="confirm" type="checkbox" class="checkbox checkbox-sm" required> 确认绑定，旧令牌将失效</label><button class="btn btn-sm" type="submit">绑定原空间</button></form></details>
-        </details><ul class="works-list" id="personal-list"></ul></section>
+      <section class="work-group" id="personal" hidden><h2>个人作品</h2><ul class="works-list" id="personal-list"></ul></section>
       <section class="work-group"><h2>本机游客作品</h2><p class="muted" id="guest-usage"></p><ul class="works-list" id="guest-list"></ul></section>
+    </section>
+    <section id="space" hidden>
+      <div class="section-head"><h1>我的空间</h1><a href="/settings" data-section="settings">设置</a></div>
+      <p id="space-login" class="muted">请先登录。 <button class="btn btn-sm btn-primary" type="button" id="space-login-btn">登录</button></p>
+      <div id="space-body" hidden>
+        <section class="panel card card-border"><h2 id="space-heading"></h2><p class="muted" id="personal-usage"></p><a href="/works" data-section="works">查看我的作品</a></section>
+        <section id="account-tools" class="panel card card-border">
+          <h2>API Token</h2><p class="muted">用于本机 Agent 发布到你的空间。</p>
+          <p id="token-status" class="muted" role="status">尚未检查</p>
+          <div class="actions"><button id="token-view" type="button" class="btn btn-sm btn-primary" disabled>查看 Token</button><button id="token-issue" type="button" class="btn btn-sm">生成 Token</button><button id="token-revoke" type="button" class="btn btn-sm" disabled>撤销</button></div>
+        </section>
+      </div>
+    </section>
+    <section id="settings" hidden>
+      <div class="section-head"><h1>设置</h1><a href="/space" data-section="space">我的空间</a></div>
+      <p id="settings-login" class="muted">请先登录。 <button class="btn btn-sm btn-primary" type="button" id="settings-login-btn">登录</button></p>
+      <form id="rename-space" class="panel card card-border" hidden>
+        <h2>空间名称</h2>
+        <label for="space-name">空间名（u- 开头）</label>
+        <div class="actions">
+          <input id="space-name" class="input input-sm" minlength="1" maxlength="48" pattern="[a-z0-9][a-z0-9\-]*" autocomplete="off" spellcheck="false" required aria-describedby="space-rules">
+          <button class="btn btn-sm btn-primary" type="submit">保存</button>
+        </div>
+        <p class="muted" id="space-rules">首次登录自动分配。改名时自动补上 u- 前缀，旧作品链接仍可访问。</p>
+        <p id="rename-status" role="status" hidden></p>
+      </form>
     </section>
     <section id="agent" hidden>
       <h1>Agent 接入</h1>
@@ -127,7 +124,7 @@
       <p class="muted">示例需要 curl 和 jq，并从当前目录读取 index.html。</p>
       <div class="actions">
         <button class="btn btn-sm btn-primary" type="button" id="agent-copy">复制 Agent 提示词</button>
-        <a href="/works" data-section="works" id="agent-token-tools" hidden>管理 API Token</a>
+        <a href="/space" data-section="space" id="agent-token-tools" hidden>管理 API Token</a>
       </div>
       <pre><code id="agent-command"></code></pre>
       <h2>HTTP API</h2>

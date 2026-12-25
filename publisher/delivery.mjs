@@ -3,7 +3,7 @@ import { readFile, stat } from 'node:fs/promises';
 import http from 'node:http';
 import { releaseInfo } from './release.mjs';
 import { createOneAuth, identitySpace } from './oneauth.mjs';
-import { personalInfo, personalSpace, legacySpace, issuePersonal, revokePersonal, linkLegacySpace, renamePersonalSpace } from './account-credentials.mjs';
+import { personalInfo, revealPersonal, personalSpace, legacySpace, issuePersonal, revokePersonal, linkLegacySpace, renamePersonalSpace } from './account-credentials.mjs';
 import { join, posix } from 'node:path';
 import { checkFiles, encodePath, ext, image, markdown, MiB, problem, renderMarkdown, rootAsset, routeStatic, types, validPath } from './files.mjs';
 import { now, offline, openStore, occupying, quota, random } from './store.mjs';
@@ -186,7 +186,7 @@ export async function createDelivery({ root, adminOrigin, accounts = {}, operato
     return {identity:record.identity,space,email:record.email};
   }
   function credentialProblem(error) {
-    const messages={SPACE_CHANGED:'当前账号空间已切换，请刷新后操作',LEGACY_DENIED:'旧空间凭证或空间名不正确，或已被认领',SPACE_TAKEN:'旧空间已绑定，不能重复绑定',SPACE_NOT_EMPTY:'当前新空间已有作品或 API Token，不能自动合并',TOKEN_EXISTS:'已存在有效 Token，请确认重新生成'};
+    const messages={SPACE_CHANGED:'当前账号空间已切换，请刷新后操作',LEGACY_DENIED:'旧空间凭证或空间名不正确，或已被认领',SPACE_TAKEN:'旧空间已绑定，不能重复绑定',SPACE_NOT_EMPTY:'当前新空间已有作品或 API Token，不能自动合并',TOKEN_EXISTS:'已存在有效 Token，请确认重新生成',TOKEN_NOT_RECOVERABLE:'旧 Token 无法重新查看，请在需要时重新生成'};
     if(messages[error.message])return problem(error.message==='LEGACY_DENIED'?403:409,error.message,messages[error.message]);
     return error;
   }
@@ -467,6 +467,14 @@ export async function createDelivery({ root, adminOrigin, accounts = {}, operato
         return reply(res, 200, { space: null });
       }
     }
+    if (pathname === '/v1/me/token/reveal' && method === 'POST') {
+      const personal=personalSession(req,true);
+      const data=await json(req);
+      if(data.expected_space!==personal.space)throw problem(409,'SPACE_CHANGED','当前账号空间已切换，请刷新');
+      throttle('personal-token-reveal',60);
+      try{return reply(res,200,{token:revealPersonal(store,personal.identity,personal.space)});}
+      catch(error){throw credentialProblem(error);}
+    }
     if (pathname === '/v1/me/token') {
       const personal=personalSession(req,!readMethods.has(method));
       try {
@@ -489,7 +497,8 @@ export async function createDelivery({ root, adminOrigin, accounts = {}, operato
       throttle('personal-space', 60);
       const data = await json(req);
       if (data.expected_space !== personal.space) throw problem(409, 'SPACE_CHANGED', '当前空间已切换，请刷新后操作');
-      const target = parseSlug(data.space);
+      const requested = typeof data.space === 'string' ? data.space.trim().toLowerCase() : '';
+      const target = requested===personal.space ? personal.space : parseSlug(requested.startsWith('u-') ? requested : 'u-'+requested);
       if (target !== personal.space && (reserved.has(target) || ['works', 'agent'].includes(target))) {
         throw problem(409, 'SPACE_TAKEN', '这个空间名由系统保留');
       }
@@ -527,7 +536,7 @@ export async function createDelivery({ root, adminOrigin, accounts = {}, operato
       const all = Object.values(store.state.works).filter(work => work.space === space && work.path).reverse();
       const offset = Math.max(0, Number(params.get('offset')) || 0);
       return reply(res, 200, {
-        works: all.slice(offset, offset + 100).map(work => describe(work)),
+        works: all.slice(offset, offset + 100).map(work => describe(work,true)),
         total: all.length, next_offset: offset + 100 < all.length ? offset + 100 : null,
         bytes: all.reduce((total, work) => total + (occupying(work) ? work.bytes : 0), 0), quota: accountQuota
       });
@@ -654,7 +663,7 @@ export async function createDelivery({ root, adminOrigin, accounts = {}, operato
         reply(res, 200, { version, commit });
         return true;
       }
-      if (['/', '/works', '/report', '/agent'].includes(pathname)) {
+      if (['/', '/works', '/space', '/settings', '/report', '/agent'].includes(pathname)) {
         res.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'");
         reply(res, 200, template, 'text/html; charset=utf-8');
         return true;

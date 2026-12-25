@@ -22,7 +22,7 @@ export function verifyIdentity(token,{publicKey,issuer,callback,now=Math.floor(D
 export function createOneAuth({issuer,adminOrigin,fetcher=fetch,clock=Date.now,limit=1000}){
  issuer=origin(issuer);adminOrigin=origin(adminOrigin);
  if(adminOrigin.startsWith('https:')&&!issuer.startsWith('https:'))throw Error('公网应用必须使用 HTTPS OneAuth');
- const pending=new Map(),allowed=new Set(['/','/works','/agent','/report']);
+ const pending=new Map(),allowed=new Set(['/','/works','/space','/settings','/agent','/report']);
  let cachedKey,cacheUntil=0;
  async function publicKey(){
   if(cachedKey&&cacheUntil>clock())return cachedKey;

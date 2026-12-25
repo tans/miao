@@ -40,7 +40,8 @@ test('OneAuth web login, personal space, guest claim and restart',async()=>{
  }
  try{
   await start();
-  const home=await(await request('/')).text();assert.match(home,/data-oneauth="enabled"/);assert.doesNotMatch(home,/login-form/);
+  const home=await(await request('/')).text();assert.match(home,/data-oneauth="enabled"/);assert.doesNotMatch(home,/login-form|导入游客凭证|id="search"|id="filter"/);
+  for(const path of ['/space','/settings'])assert.equal((await request(path)).status,200);
   assert.equal((await post('/v1/session',{space:'old-team',token:legacy})).status,405);
   assert.equal((await(await request('/v1/session',{headers:{authorization:'Bearer '+legacy}})).json()).space,'old-team');
   const guest=await(await post('/v1/uploads',{space:'guest',files:[{path:'index.html',base64:Buffer.from('<h1>Test</h1>').toString('base64')}]})).json();
@@ -53,7 +54,7 @@ test('OneAuth web login, personal space, guest claim and restart',async()=>{
   const concurrent=await Promise.all([automatic(),automatic()]);
   assert.deepEqual(concurrent.map(response=>response.status).sort(),[200,201]);
   const first=await concurrent.find(response=>response.status===201).json();
-  assert.deepEqual(await concurrent.find(response=>response.status===200).json(),{space:a.space,active:true,created_at:first.created_at});
+  assert.deepEqual(await concurrent.find(response=>response.status===200).json(),{space:a.space,active:true,created_at:first.created_at,recoverable:true});
   assert.match(first.token,/^miao_account_[a-f0-9]{64}$/);
   const asCli=token=>request('/v1/session',{headers:{authorization:'Bearer '+token}});
  const rename=(user,target)=>request('/v1/me/space',{method:'PATCH',headers:{origin:adminOrigin,'content-type':'application/json',cookie:user.cookie},body:JSON.stringify({expected_space:user.space,space:target})});
@@ -62,10 +63,14 @@ test('OneAuth web login, personal space, guest claim and restart',async()=>{
   const rotate=await post('/v1/me/token',{expected_space:a.space,replace:true},{cookie:a.cookie});assert.equal(rotate.status,201);const second=await rotate.json();
   assert.equal((await(await asCli(first.token)).json()).space,null);
   assert.equal((await(await asCli(second.token)).json()).space,a.space);
+  const reveal=(u)=>post('/v1/me/token/reveal',{expected_space:u.space},{cookie:u.cookie});
+  const revealed=await reveal(a);assert.equal(revealed.status,200);assert.equal(revealed.headers.get('cache-control'),'no-store');assert.equal((await revealed.json()).token,second.token);
+  assert.equal((await post('/v1/me/token/reveal',{expected_space:a.space},{authorization:'Bearer '+second.token})).status,401);
   const info=await(await request('/v1/me/token',{headers:{cookie:a.cookie}})).json();assert.equal(info.active,true);assert.equal(info.token,undefined);
   const claim=await post('/v1/works/'+guest.id+'/claim',{expected_space:a.space,path:'claimed-example'},{cookie:a.cookie,'x-guest-token':guest.guest_token,'idempotency-key':'claim-test-00001'});assert.equal(claim.status,200);
   const old=await request('/guest/guest-example?x=1');assert.equal(old.status,302);assert.equal(old.headers.get('location'),'/'+a.space+'/claimed-example?x=1');
   const b=await login('b@example.test');assert.notEqual(a.space,b.space);assert.equal((await request('/v1/works/'+guest.id,{headers:{cookie:b.cookie}})).status,404);
+  assert.equal((await post('/v1/me/token/reveal',{expected_space:a.space},{cookie:b.cookie})).status,409);
   assert.equal((await request('/v1/works/'+guest.id,{headers:{cookie:a.cookie}})).status,200);
   const legacyUpload=await post('/v1/uploads',{space:'mine',expected_space:'old-team',files:[{path:'index.html',base64:Buffer.from('<h1>Legacy</h1>').toString('base64')}]},{authorization:'Bearer '+legacy});assert.equal(legacyUpload.status,201);const oldWork=await legacyUpload.json();
   assert.equal((await post('/v1/works/'+oldWork.id+'/publish',{path:'legacy-demo'},{authorization:'Bearer '+legacy,'idempotency-key':'legacy-publish-01'})).status,200);
@@ -76,17 +81,16 @@ test('OneAuth web login, personal space, guest claim and restart',async()=>{
   assert.equal((await request('/old-team/legacy-demo')).status,200);
   assert.equal((await request('/v1/works/'+oldWork.id,{headers:{cookie:c.cookie}})).status,200);
   const staged=await(await post('/v1/uploads',{space:'mine',expected_space:a.space,files:[{path:'index.html',base64:'PGgxPlRlc3Q8L2gxPg=='}]},{cookie:a.cookie})).json();
-  assert.equal((await rename(a,'agent')).status,409);
-  assert.equal((await rename(a,'old-team')).status,409);
-  const sameTarget=await Promise.all([rename(a,'new-team'),rename(b,'new-team')]);
+  assert.equal((await rename(a,'u-')).status,400);
+  const sameTarget=await Promise.all([rename(a,'new-team'),rename(b,'u-new-team')]);
   assert.deepEqual(sameTarget.map(response=>response.status).sort(),[200,409]);
   const [winner,other]=sameTarget[0].status===200?[a,b]:[b,a];
   const winnerOld=winner.space;
-  winner.space='new-team';
+  winner.space='u-new-team';
   assert.equal((await rename(other,winnerOld)).status,409);
   if(winner===b){
-   assert.equal((await rename(a,'other-team')).status,200);
-   a.space='other-team';
+   assert.equal((await rename(a,'u-other-team')).status,200);
+   a.space='u-other-team';
   }
   assert.equal((await(await asCli(second.token)).json()).space,a.space);
   assert.equal((await request('/v1/works/'+guest.id,{headers:{cookie:b.cookie}})).status,404);
@@ -99,15 +103,16 @@ test('OneAuth web login, personal space, guest claim and restart',async()=>{
   assert.equal((await claimRetry.json()).path,'/'+a.space+'/claimed-example');
   const stagedPublish=await post('/v1/works/'+staged.id+'/publish',{path:'staged-demo'},{authorization:'Bearer '+second.token,'idempotency-key':'publish-staged-01'});
   assert.equal((await stagedPublish.json()).path,'/'+a.space+'/staged-demo');
-  assert.equal((await rename({...c,space:'old-team'},'renamed-legacy')).status,200);
-  assert.equal((await request('/old-team/legacy-demo')).headers.get('location'),'/renamed-legacy/legacy-demo');
+  assert.equal((await rename({...c,space:'old-team'},'u-renamed-legacy')).status,200);
+  assert.equal((await request('/old-team/legacy-demo')).headers.get('location'),'/u-renamed-legacy/legacy-demo');
   assert.equal((await(await asCli(legacy)).json()).space,null);
   await stop();await start();const again=await login('a@example.test');assert.equal(again.space,a.space);assert.equal((await request('/v1/works/'+guest.id,{headers:{cookie:again.cookie}})).status,200);
   assert.equal((await(await asCli(second.token)).json()).space,a.space);
+  assert.equal((await(await reveal(again)).json()).token,second.token);
   const revoke=await request('/v1/me/token',{method:'DELETE',headers:{origin:adminOrigin,'content-type':'application/json',cookie:again.cookie},body:JSON.stringify({expected_space:a.space})});assert.equal(revoke.status,200);assert.equal((await(await asCli(second.token)).json()).space,null);
   const afterRevoke=await post('/v1/me/token',{expected_space:again.space,default:true},{cookie:again.cookie});
   assert.equal(afterRevoke.status,200);
-  assert.deepEqual(await afterRevoke.json(),{space:again.space,active:false,created_at:null});
-  const linked=await login('c@example.test');assert.equal(linked.space,'renamed-legacy');assert.equal((await request('/v1/works/'+oldWork.id,{headers:{cookie:linked.cookie}})).status,200);
+  assert.deepEqual(await afterRevoke.json(),{space:again.space,active:false,created_at:null,recoverable:false});
+  const linked=await login('c@example.test');assert.equal(linked.space,'u-renamed-legacy');assert.equal((await request('/v1/works/'+oldWork.id,{headers:{cookie:linked.cookie}})).status,200);
  }finally{await stop();await rm(root,{recursive:true,force:true})}
 });
