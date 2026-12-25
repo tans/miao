@@ -160,25 +160,43 @@ export async function createDelivery({ root, adminOrigin, accounts = {}, operato
   const template = resources.get('/delivery/delivery.html').replace('<!-- MIAO_RELEASE -->', versionLabel)
     .replace('<!-- ONEAUTH_STATE -->', oneauth ? 'data-oneauth="enabled"' : 'data-oneauth="disabled"');
   const store = await openStore(root);
-  const sessions = new Map();
   const cookie = local ? 'miao_session' : '__Host-miao_session';
   const loginCookie = local ? 'miao_oneauth' : '__Host-miao_oneauth';
   const loginCookieHeader = (value, age) => loginCookie + '=' + value + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + age + (local ? '' : '; Secure');
   const cookieValue = (req, name) => req.headers.cookie?.split(';').map(pair => pair.trim()).find(pair => pair.startsWith(name + '='))?.slice(name.length + 1);
   const cookieHeader = (value, age) => cookie + '=' + value + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + age + (local ? '' : '; Secure');
   const sessionId = req => req.headers.cookie?.split(';').map(pair => pair.trim()).find(pair => pair.startsWith(cookie + '='))?.slice(cookie.length + 1);
+  const sessionDigest = req => {
+    const id = sessionId(req);
+    return typeof id === 'string' && /^[a-f0-9]{64}$/.test(id) ? digest(id) : null;
+  };
+  function lookupSession(req) {
+    const key = sessionDigest(req);
+    const record = key && store.state.oneauthSessions?.[key];
+    return oneauth && record?.issuer === oneauth.issuer && record.expires > Date.now() &&
+      store.state.oneauthIdentities?.[record.identity] ? record : undefined;
+  }
+  function pruneSessions(state) {
+    let changed = false;
+    for (const [key, record] of Object.entries(state.oneauthSessions ?? {})) {
+      if (record.expires <= Date.now() || record.issuer !== oneauth?.issuer || !state.oneauthIdentities?.[record.identity]) {
+        delete state.oneauthSessions[key]; changed = true;
+      }
+    }
+    return changed;
+  }
   function account(req) {
     const token = bearer(req);
     if (token?.startsWith('miao_account_')) return personalSpace(store.state,token) ?? legacySpace(store.state,token,tokens);
-    const session = sessions.get(sessionId(req));
+    const session = lookupSession(req);
     return session?.expires > Date.now() ? (session.identity ? store.state.oneauthIdentities?.[session.identity] : session.space) : undefined;
   }
   function sessionEmail(req) {
-    const record = sessions.get(sessionId(req));
+    const record = lookupSession(req);
     return record?.expires > Date.now() ? record.email ?? null : null;
   }
   function personalSession(req, mutate = false) {
-    const record = sessions.get(sessionId(req));
+    const record = lookupSession(req);
     if(bearer(req)||!record?.identity||record.expires<=Date.now())throw loginRequired();
     if(mutate&&req.headers.origin!==admin.origin)throw problem(403,'ORIGIN_DENIED','请求来源无效');
     const space=store.state.oneauthIdentities?.[record.identity];
@@ -278,10 +296,10 @@ export async function createDelivery({ root, adminOrigin, accounts = {}, operato
 
   async function cleanup() {
     oneauth?.cleanup();
-    for (const [id, record] of sessions) if (record.expires <= Date.now()) sessions.delete(id);
     for (const [key, record] of rate) if (record.expires <= Date.now()) rate.delete(key);
     for (const [id, expiry] of seen) if (expiry <= Date.now()) seen.delete(id);
     await store.run(async (state, save) => {
+      if (pruneSessions(state)) await save(state);
       for (const work of Object.values(state.works)) {
         if (work.status === 'staged' && Date.parse(work.expiresAt) <= Date.now()) {
           await store.remove(work.id);
@@ -462,7 +480,10 @@ export async function createDelivery({ root, adminOrigin, accounts = {}, operato
       if (method === 'GET') return reply(res, 200, { space: account(req) ?? null, email: sessionEmail(req) });
       if (method === 'POST') throw problem(405, 'ONEAUTH_REQUIRED', '网页登录请使用 OneAuth');
       if (method === 'DELETE') {
-        sessions.delete(sessionId(req));
+        const key = sessionDigest(req);
+        if (key) await store.run(async(state,save)=>{
+          if (Object.hasOwn(state.oneauthSessions??{},key)) { delete state.oneauthSessions[key]; await save(state); }
+        });
         res.setHeader('Set-Cookie', cookieHeader('', 0));
         return reply(res, 200, { space: null });
       }
@@ -649,10 +670,16 @@ export async function createDelivery({ root, adminOrigin, accounts = {}, operato
           const states=route.params.getAll('state'), assertions=route.params.getAll('token');
           if(states.length!==1||assertions.length!==1)throw Error('invalid callback');
           const result=await oneauth.complete({state:states[0],cookie:cookieValue(req,loginCookie),token:assertions[0]});
-          if(sessions.size>=5000)throw Error('sessions full');
-          const space=await identitySpace(store,result.identity,[...tokens.values()]);
-          const id=random();sessions.delete(sessionId(req));
-          sessions.set(id,{space,email:result.email,identity:result.identity,expires:Date.now()+accountAge*1000});
+          await identitySpace(store,result.identity,[...tokens.values()]);
+          const id=random(),prior=sessionDigest(req);
+          await store.run(async(state,save)=>{
+            state.oneauthSessions??={};
+            pruneSessions(state);
+            if(prior)delete state.oneauthSessions[prior];
+            if(Object.keys(state.oneauthSessions).length>=5000)throw Error('sessions full');
+            state.oneauthSessions[digest(id)]={email:result.email,identity:result.identity,issuer:oneauth.issuer,expires:Date.now()+accountAge*1000};
+            await save(state);
+          });
           res.writeHead(303,{Location:result.returnTo,'Set-Cookie':[cookieHeader(id,accountAge),loginCookieHeader('',0)]});res.end();return true;
         } catch {
           res.writeHead(303,{Location:'/works?login_error=oneauth','Set-Cookie':loginCookieHeader('',0)});res.end();return true;

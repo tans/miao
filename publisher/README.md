@@ -102,7 +102,7 @@ v2.1 的浏览器、CLI、API 和异常流程查看 [产品验收表](../docs/PR
 
 ## OneAuth 网页账号
 - 点击登录 → MIAO 生成一次性浏览器 state（10 分钟），跳转 OneAuth 的 `/login?return_to=...` → 已验证邮箱、用户确认 → 回调 `/auth/oneauth/callback?state=...&token=...`。
-- MIAO 服务端仅向预设 issuer 的 `/public-key.pem` 取公钥，独立验证 Ed25519 签名、issuer、完整回调 audience、iat/exp（60 秒）、一次性 state 和浏览器 HttpOnly Cookie。成功后创建自己的 HttpOnly 会话，并立即 303 返回干净的本地路径；不将原 JWT 保存在浏览器。
+- MIAO 服务端仅向预设 issuer 的 `/public-key.pem` 取公钥，独立验证 Ed25519 签名、issuer、完整回调 audience、iat/exp（60 秒）、一次性 state 和浏览器 HttpOnly Cookie。成功后创建自己的 HttpOnly 会话，并立即 303 返回干净的本地路径；不将原 JWT 保存在浏览器。会话摘要和有效期保存在私有 catalog 中，更新或重启不会清除 12 小时内的登录状态，退出登录立即撤销。
 - 按 issuer 与规范化邮箱的哈希在私有 catalog 中绑定个人空间，初始名称随机分配。已登录用户可在「设置」改名，自动补齐 u- 前缀（总长度 3–48 个字符）。首次登录无需填写空间名。系统检查冲突并保留旧空间名。已有作品保留 ID，旧路径的子路径和查询参数会随 302 跳转到新地址。个人 Token 在改名后仍可用。
 - 生产站默认 issuer 即 `https://oneauth.minapp.xin`，无需注册 client ID、密钥或另做配置。自托管环境可用 `MIAO_ONEAUTH_ISSUER` 配置自己的 OneAuth 源，空值关闭（不恢复旧网页登录）。
 - 接收站的反代必须不记录回调 query/token。当前生产 MIAO 上游是 `http://127.0.0.1:17670`：如使用 Nginx/OpenResty，请在实际 vhost 增加精确的 `location = /auth/oneauth/callback`，继承现有安全配置及代理头，设置 `access_log off;`，代理至该上游；其他日志、监控也需脱敏查询。这个服务器配置不由代码推送自动修改，需操作者核对。OneAuth 管理员默认密码应在真实对外使用前修改。
