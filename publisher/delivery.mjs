@@ -146,7 +146,7 @@ export async function createDelivery({ root, adminOrigin, accounts = {}, operato
   if (operatorKey && !/^miao_operator_[a-f0-9]{64}$/.test(operatorKey)) throw new Error('运营令牌格式无效');
   if (![accountQuota, storageQuota].every(limit => Number.isSafeInteger(limit) && limit > 0)) throw new Error('存储额度配置无效');
 
-  const resources = new Map(await Promise.all(['delivery.html', 'delivery-ui.mjs', 'delivery.css', 'frame.js'].map(async filename =>
+  const resources = new Map(await Promise.all(['delivery.html', 'delivery-ui.mjs', 'delivery.css', 'daisyui.css', 'frame.js'].map(async filename =>
     ['/delivery/' + filename, await readFile(new URL(filename, import.meta.url), 'utf8')])));
   const revision = await readFile(new URL('./REVISION', import.meta.url), 'utf8').catch(error => {
     if (error.code !== 'ENOENT') throw error;

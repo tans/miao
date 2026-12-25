@@ -79,3 +79,45 @@ test('匿名 Agent 可发布，跨站网页不能代发',async()=>{
     await rm(root,{recursive:true,force:true});
   }
 });
+
+
+test('v2 静态发布工作台提供紧凑 DaisyUI 同源样式与原有入口', async () => {
+  const root=await mkdtemp(join(tmpdir(),'miao-ui-'));
+  const adminOrigin='http://localhost:7070';
+  const contentOrigin='http://127.0.0.1:7071';
+  const {management,enableDelivery}=await createPublisher({root,adminOrigin,contentOrigin,allowAnonymous:true});
+  const {createDelivery}=await import('./delivery.mjs');
+  const delivery=await createDelivery({root,adminOrigin});
+  enableDelivery(delivery);
+  try {
+    management.listen(0,'127.0.0.1');
+    await once(management,'listening');
+    const origin='http://127.0.0.1:'+management.address().port;
+    for (const path of ['/','/works','/agent','/report']) {
+      const response=await fetch(origin+path);
+      assert.equal(response.status,200);
+      assert.match(response.headers.get('content-security-policy'),/default-src 'self'/);
+      assert.doesNotMatch(response.headers.get('content-security-policy'),/https?:/);
+      const html=await response.text();
+      assert.match(html,/data-theme="light"/);
+      assert.match(html,/href="\/delivery\/daisyui\.css"/);
+      assert.match(html,/href="\/delivery\/delivery\.css"/);
+      for (const id of ['drop','publication','login-form','guest-list','confirm-form','report-form']) {
+        assert.ok(html.includes('id="'+id+'"'),'保留 '+id);
+      }
+    }
+    const css=await fetch(origin+'/delivery/daisyui.css');
+    assert.equal(css.status,200);
+    assert.match(css.headers.get('content-type'),/^text\/css/);
+    const vendor=await css.text();
+    assert.match(vendor,/daisyUI 5\.7\.0 - MIT License/);
+    assert.match(vendor,/\.btn\{@layer daisyui/);
+    const theme=await(await fetch(origin+'/delivery/delivery.css')).text();
+    assert.match(theme,/--color-primary:\s*#176bff/);
+    assert.equal((await fetch(origin+'/version')).status,200);
+  } finally {
+    await new Promise(resolve=>management.close(resolve));
+    await delivery.close();
+    await rm(root,{recursive:true,force:true});
+  }
+});

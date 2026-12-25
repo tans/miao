@@ -53,7 +53,7 @@ function node(tag, text, className) {
 }
 
 function button(text, action) {
-  const element = node('button', text);
+  const element = node('button', text, 'btn btn-sm');
   element.type = 'button';
   element.addEventListener('click', action);
   return element;
@@ -235,7 +235,7 @@ async function setFiles(items, name) {
   $('file-list').replaceChildren(...rows.map(row => {
     const item = node('li');
     const label = node('label');
-    const input = node('input');
+    const input = node('input', undefined, 'checkbox checkbox-sm');
     input.type = 'checkbox';
     input.checked = true;
     input.addEventListener('change', () => {
@@ -535,14 +535,18 @@ async function details(work, container) {
 }
 
 function card(work) {
-  const item = node('li');
+  const item = node('li', undefined, 'card card-border work-row');
   const heading = node('h3');
   const link = node('a', work.title);
   link.href = work.url;
   link.target = '_blank';
   link.rel = 'noopener noreferrer';
   heading.append(work.status === 'published' ? link : node('span', work.title));
-  item.append(heading, node('p', work.path + ' · ' + (labels[work.status] ?? work.status) + ' · ' + bytes(work.bytes), 'muted'));
+  const meta = node('p', undefined, 'work-meta muted');
+  meta.append(node('span', work.path), node('span', labels[work.status] ?? work.status,
+    'badge badge-sm badge-soft ' + (work.status === 'published' ? 'badge-success' : work.status === 'blocked' ? 'badge-error' : work.status === 'deleting' ? 'badge-warning' : 'badge-ghost')),
+    node('span', bytes(work.bytes)));
+  item.append(heading, meta);
   const controls = node('div', undefined, 'actions');
   if (work.receipt) {
     controls.append(button('备份凭证', () => download(work.receipt)), button('移除本机记录', () => confirmWork('forget', work)));
