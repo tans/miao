@@ -554,7 +554,8 @@ export async function createDelivery({ root, adminOrigin, accounts = {}, operato
     }
     if (method === 'GET' && pathname === '/v1/me/works') {
       const space = getAccount(req);
-      const all = Object.values(store.state.works).filter(work => work.space === space && work.path).reverse();
+      const includeStaged=params.get('include_staged')==='1';
+      const all = Object.values(store.state.works).filter(work=>work.space===space && (work.path || (includeStaged && work.status==='staged' && Date.parse(work.expiresAt)>Date.now()))).reverse();
       const offset = Math.max(0, Number(params.get('offset')) || 0);
       return reply(res, 200, {
         works: all.slice(offset, offset + 100).map(work => describe(work,true)),

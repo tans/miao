@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import { generateKeyPairSync, sign, createHash } from 'node:crypto';
+import vm from 'node:vm';
 import { createPublisher } from './server.mjs';
 import { createDelivery } from './delivery.mjs';
 const issuer='https://oneauth.example.test',adminOrigin='http://localhost:7070',contentOrigin='http://127.0.0.1:7071';
@@ -40,7 +41,10 @@ test('OneAuth web login, personal space, guest claim and restart',async()=>{
  }
  try{
   await start();
-  const home=await(await request('/')).text();assert.match(home,/data-oneauth="enabled"/);assert.doesNotMatch(home,/login-form|导入游客凭证|id="search"|id="filter"/);
+  const home=await(await request('/')).text();assert.match(home,/data-oneauth="enabled"/);
+  assert.deepEqual([...home.matchAll(/data-work-tab="([^"]+)"/g)].map(m=>m[1]),['online','unpublished','deleted','guest']);
+  assert.doesNotMatch(home.match(/<nav[\s\S]*?<\/nav>/)[0],/Agent 接入/);
+  assert.match(home,/class="session-options"[\s\S]*?Agent 接入/);assert.doesNotMatch(home,/login-form|导入游客凭证|id="search"|id="filter"/);
   for(const path of ['/space','/settings'])assert.equal((await request(path)).status,200);
   assert.equal((await post('/v1/session',{space:'old-team',token:legacy})).status,405);
   assert.equal((await(await request('/v1/session',{headers:{authorization:'Bearer '+legacy}})).json()).space,'old-team');
@@ -124,9 +128,38 @@ test('OneAuth web login, personal space, guest claim and restart',async()=>{
   assert.equal(afterRevoke.status,200);
   assert.deepEqual(await afterRevoke.json(),{space:again.space,active:false,created_at:null,recoverable:false});
   const linked={...c,space:'u-renamed-legacy'};assert.deepEqual(await(await request('/v1/session',{headers:{cookie:c.cookie}})).json(),{space:linked.space,email:'c@example.test'});assert.equal((await request('/v1/works/'+oldWork.id,{headers:{cookie:linked.cookie}})).status,200);
+  const draft=await(await post('/v1/uploads',{space:'mine',expected_space:again.space,files:[{path:'index.html',base64:'PGgxPlRlc3Q8L2gxPg=='},{path:'docs/hello world.txt',base64:'aGVsbG8='}]},{cookie:again.cookie})).json();
+  const inventory=async query=>(await(await request('/v1/me/works'+query,{headers:{cookie:again.cookie}})).json()).works;
+  assert(!(await inventory('')).some(w=>w.id===draft.id));
+  assert.equal((await inventory('?include_staged=1')).find(w=>w.id===draft.id).status,'staged');
+  const filePub=await post('/v1/works/'+draft.id+'/publish',{path:'file-links'},{cookie:again.cookie,'idempotency-key':'file-links-test-01'});assert.equal(filePub.status,200);
+  const filePath='/'+again.space+'/file-links/docs/hello%20world.txt';
+  const fileLink=await request(filePath);assert.equal(fileLink.status,302);
+  const asset=new URL(fileLink.headers.get('location'));const content=await request(asset.pathname);assert.equal(content.status,200);assert.equal(await content.text(),'hello');
+  assert.equal((await post('/v1/works/'+draft.id+'/unpublish',{}, {cookie:again.cookie})).status,200);
+  assert.equal((await request(filePath)).status,410);
+  assert.equal((await request('/v1/works/'+draft.id,{method:'DELETE',headers:{cookie:again.cookie,origin:adminOrigin}})).status,200);
+  assert.equal((await inventory('?include_staged=1')).find(w=>w.id===draft.id).status,'deleted');
+  assert.equal((await request(filePath)).status,410);
   const logout=await request('/v1/session',{method:'DELETE',headers:{cookie:again.cookie,origin:adminOrigin}});assert.equal(logout.status,200);
   await stop();await start();
   assert.deepEqual(await(await request('/v1/session',{headers:{cookie:again.cookie}})).json(),{space:null,email:null});
   assert.equal((await request('/v1/session',{headers:{cookie:linked.cookie}})).status,200);
  }finally{await stop();await rm(root,{recursive:true,force:true})}
+});
+
+
+test('space tabs classify inventory and cards link only online files',async()=>{
+ const source=await readFile(new URL('./delivery-ui.mjs',import.meta.url),'utf8');
+ const makeNode=(tag,text,cls)=>({tag,textContent:text??'',className:cls??'',children:[],append(...x){this.children.push(...x)},get childElementCount(){return this.children.length}});
+ const context={node:makeNode,button:(text)=>makeNode('button',text),bytes:x=>x+' B',space:'u-sample',labels:{published:'在线',deleted:'已删除'},lists:{mine:[{status:'published'},{status:'staged'},{status:'offline'},{status:'deleted'}],guest:[{status:'published'}]},encodeURIComponent};
+ vm.createContext(context);
+ const body=source.slice(source.indexOf('function card(work)'),source.indexOf('function drawLists()'));
+ vm.runInContext(body,context);
+ const groups=context.workGroups();assert.equal(groups.online.length,1);assert.equal(groups.unpublished.length,2);assert.equal(groups.deleted.length,1);assert.equal(groups.guest.length,1);
+ const work={status:'published',path:'/u-sample/sample',url:'https://example.test/u-sample/sample',bytes:100,files:2,entry:'index.html',manifest:[{path:'index.html'},{path:'docs/hello world.txt'}]};
+ const flatten=x=>[x,...x.children.flatMap(flatten)];
+ const links=flatten(context.card(work)).filter(n=>n.tag==='a').map(n=>n.href);
+ assert.deepEqual(links,['https://example.test/u-sample/sample','/u-sample/sample/index.html','/u-sample/sample/docs/hello%20world.txt']);
+ assert.equal(flatten(context.card({...work,status:'deleted'})).filter(n=>n.tag==='a').length,0);
 });

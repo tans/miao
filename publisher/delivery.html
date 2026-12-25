@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>静态作品发布</title>
+  <title>静态内容发布</title>
   <link rel="stylesheet" href="/delivery/daisyui.css">
   <link rel="stylesheet" href="/delivery/delivery.css">
   <script type="module" src="/delivery/delivery-ui.mjs"></script>
@@ -11,17 +11,16 @@
 <body <!-- ONEAUTH_STATE -->>
   <header class="site-header">
     <div class="header-inner navbar">
-      <a class="brand" href="/" aria-label="静态作品发布首页"><span class="brand-mark" aria-hidden="true">m</span></a>
+      <a class="brand" href="/" aria-label="静态内容发布首页"><span class="brand-mark" aria-hidden="true">m</span></a>
       <nav aria-label="主导航">
-        <a href="/" data-section="publish">发布作品</a>
-        <a href="/works" data-section="works">我的作品</a>
-        <a href="/agent" data-section="agent">Agent 接入</a>
+        <a href="/" data-section="publish">发布</a>
+        <a href="/works" data-section="works">空间</a>
       </nav>
       <button class="btn btn-sm btn-ghost session-btn" type="button" id="session">登录</button>
       <details class="session-menu" id="session-menu" hidden>
         <summary class="btn btn-sm btn-ghost session-btn" id="session-summary" title="账号菜单"><span id="session-email"></span></summary>
         <div class="session-options">
-          <a class="btn btn-sm btn-ghost" href="/space" data-section="space">我的空间</a>
+          <a class="btn btn-sm btn-ghost" href="/space" data-section="space">空间</a>
           <a class="btn btn-sm btn-ghost" href="/settings" data-section="settings">设置</a>
           <a class="btn btn-sm btn-ghost" href="/agent" data-section="agent">Agent 接入</a>
           <button class="btn btn-sm btn-ghost" type="button" id="logout">退出登录</button>
@@ -32,7 +31,7 @@
   <main class="shell">
     <p id="notice" class="notice alert alert-info alert-soft" role="status" hidden></p>
     <section id="publish" hidden>
-      <div class="section-head"><div><h1>发布静态作品</h1><p class="muted">将文件变成可分享的公开链接。</p></div><span class="badge badge-sm badge-ghost">静态发布</span></div>
+      <div class="section-head"><div><h1>发布静态内容</h1><p class="muted">将文件变成可分享的公开链接。</p></div><span class="badge badge-sm badge-ghost">静态发布</span></div>
       <div class="drop" id="drop">
         <svg class="upload-icon" aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4"/></svg>
         <strong>将文件或文件夹拖到这里</strong>
@@ -46,7 +45,7 @@
       <form id="publication" class="panel card card-border" hidden>
         <div id="summary"></div>
         <p id="file-issues" class="muted" role="status"></p>
-        <label for="entry">作品入口</label>
+        <label for="entry">内容入口</label>
         <select class="select select-sm" id="entry" required></select>
         <details>
           <summary>查看公开文件</summary>
@@ -60,7 +59,7 @@
         <p id="availability" class="muted" role="status"></p>
         <p class="muted">任何获得链接的人都能访问上传的文件。</p>
         <div class="actions">
-          <button id="submit" class="primary btn btn-sm btn-primary">发布作品</button>
+          <button id="submit" class="primary btn btn-sm btn-primary">发布</button>
           <button class="btn btn-sm" id="cancel" type="button" hidden>取消上传</button>
         </div>
         <p id="progress" role="status" hidden></p>
@@ -74,28 +73,35 @@
         </div>
       </form>
       <section id="success" class="panel card card-border" aria-labelledby="success-title" hidden>
-        <h2 id="success-title">作品已发布</h2>
+        <h2 id="success-title">内容已发布</h2>
         <p><a id="share" target="_blank" rel="noopener noreferrer"></a></p>
         <p id="receipt-state" class="muted"></p>
         <div class="actions">
           <button id="copy" class="primary btn btn-sm btn-primary" type="button">复制链接</button>
           <button class="btn btn-sm" id="backup" type="button" hidden>备份凭证</button>
           <button class="btn btn-sm" id="claim-next" type="button" hidden>登录并领取</button>
-          <a href="/works" data-section="works">查看我的作品</a>
+          <a href="/works" data-section="works">查看空间</a>
         </div>
       </section>
     </section>
     <section id="works" hidden>
-      <div class="section-head"><h1>我的作品</h1></div>
+      <div class="section-head"><h1>空间</h1></div>
       <p id="summary-claim" role="status" hidden></p>
-      <section class="work-group" id="personal" hidden><h2>个人作品</h2><ul class="works-list" id="personal-list"></ul></section>
-      <section class="work-group"><h2>本机游客作品</h2><p class="muted" id="guest-usage"></p><ul class="works-list" id="guest-list"></ul></section>
+      <div class="work-tabs" role="group" aria-label="内容分类">
+        <button type="button" class="btn btn-sm btn-ghost" data-work-tab="online" aria-pressed="true">在线 <span id="count-online"></span></button>
+        <button type="button" class="btn btn-sm btn-ghost" data-work-tab="unpublished" aria-pressed="false">未发布 <span id="count-unpublished"></span></button>
+        <button type="button" class="btn btn-sm btn-ghost" data-work-tab="deleted" aria-pressed="false">已删除 <span id="count-deleted"></span></button>
+        <button type="button" class="btn btn-sm btn-ghost" data-work-tab="guest" aria-pressed="false">游客 <span id="count-guest"></span></button>
+      </div>
+      <section class="work-group" id="personal" hidden><ul class="works-list" id="personal-list"></ul></section>
+      <section class="work-group" id="guest-group" hidden><p class="muted" id="guest-usage"></p><ul class="works-list" id="guest-list"></ul></section>
+      <p id="works-login" class="muted" hidden>登录后查看你的空间。 <button class="btn btn-sm btn-primary" type="button" id="works-login-btn">登录</button></p>
     </section>
     <section id="space" hidden>
-      <div class="section-head"><h1>我的空间</h1><a href="/settings" data-section="settings">设置</a></div>
+      <div class="section-head"><h1>空间</h1><a href="/settings" data-section="settings">设置</a></div>
       <p id="space-login" class="muted">请先登录。 <button class="btn btn-sm btn-primary" type="button" id="space-login-btn">登录</button></p>
       <div id="space-body" hidden>
-        <section class="panel card card-border"><h2 id="space-heading"></h2><p class="muted" id="personal-usage"></p><a href="/works" data-section="works">查看我的作品</a></section>
+        <section class="panel card card-border"><h2 id="space-heading"></h2><p class="muted" id="personal-usage"></p><a href="/works" data-section="works">查看空间</a></section>
         <section id="account-tools" class="panel card card-border">
           <h2>API Token</h2><p class="muted">用于本机 Agent 发布到你的空间。</p>
           <p id="token-status" class="muted" role="status">尚未检查</p>
@@ -104,7 +110,7 @@
       </div>
     </section>
     <section id="settings" hidden>
-      <div class="section-head"><h1>设置</h1><a href="/space" data-section="space">我的空间</a></div>
+      <div class="section-head"><h1>设置</h1><a href="/space" data-section="space">空间</a></div>
       <p id="settings-login" class="muted">请先登录。 <button class="btn btn-sm btn-primary" type="button" id="settings-login-btn">登录</button></p>
       <form id="rename-space" class="panel card card-border" hidden>
         <h2>空间名称</h2>
@@ -113,13 +119,13 @@
           <input id="space-name" class="input input-sm" minlength="1" maxlength="48" pattern="[a-z0-9][a-z0-9\-]*" autocomplete="off" spellcheck="false" required aria-describedby="space-rules">
           <button class="btn btn-sm btn-primary" type="submit">保存</button>
         </div>
-        <p class="muted" id="space-rules">首次登录自动分配。改名时自动补上 u- 前缀，旧作品链接仍可访问。</p>
+        <p class="muted" id="space-rules">首次登录自动分配。改名时自动补上 u- 前缀，旧内容链接仍可访问。</p>
         <p id="rename-status" role="status" hidden></p>
       </form>
     </section>
     <section id="agent" hidden>
       <h1>Agent 接入</h1>
-      <p id="agent-context">使用 curl 发布游客作品。请私下保存游客凭证，以便管理和领取作品。</p>
+      <p id="agent-context">使用 curl 发布游客内容。请私下保存游客凭证，以便管理和领取内容。</p>
       <section class="panel card card-border"><h2>使用 curl 发布</h2>
       <p class="muted">示例需要 curl 和 jq，并从当前目录读取 index.html。</p>
       <div class="actions">
@@ -130,14 +136,14 @@
       <h2>HTTP API</h2>
       <ul>
         <li><code>POST /v1/uploads</code> 提交 JSON，包含 <code>space</code>、可选 <code>entry</code> 和 <code>files</code>。每个文件使用 <code>path</code> 与 <code>base64</code>。</li>
-        <li><code>POST /v1/works/{id}/publish</code> 提交 <code>path</code> 和 <code>Idempotency-Key</code>。游客使用单作品凭证，个人作品使用账号令牌。</li>
+        <li><code>POST /v1/works/{id}/publish</code> 提交 <code>path</code> 和 <code>Idempotency-Key</code>。游客使用单内容凭证，个人内容使用账号令牌。</li>
         <li><code>GET /v1/works/{id}</code> 查询入口、文件清单和最终状态。</li>
         <li><code>POST /v1/works/{id}/claim</code> 使用有效账号授权（OneAuth 会话或个人 API Token）和 <code>X-Guest-Token</code>，确认 <code>expected_space</code> 及新路径。</li>
       </ul>
       </section>
     </section>
     <section id="report" hidden>
-      <h1>举报作品</h1>
+      <h1>举报内容</h1>
       <form id="report-form" class="panel card card-border">
         <label>分享链接或内容直链<input class="input input-sm" name="url" type="url" required></label>
         <label>举报原因<textarea class="textarea textarea-sm" name="reason" rows="4" maxlength="1000" required></textarea></label>
@@ -145,7 +151,7 @@
       </form>
     </section>
     <footer>
-      <a href="/report" data-section="report">举报作品</a>
+      <a href="/report" data-section="report">举报内容</a>
       <small><!-- MIAO_RELEASE --></small>
     </footer>
   </main>
@@ -167,7 +173,7 @@
     <form class="modal-box" id="confirm-form">
       <h2 id="confirm-title"></h2>
       <p id="confirm-context"></p>
-      <label id="claim-path" hidden>新作品路径<input class="input input-sm" id="claim-slug" maxlength="48" autocomplete="off"></label>
+      <label id="claim-path" hidden>新内容路径<input class="input input-sm" id="claim-slug" maxlength="48" autocomplete="off"></label>
       <p id="confirm-error" role="status" hidden></p>
       <div class="actions">
         <button class="primary btn btn-sm btn-primary" id="confirm-submit"></button>
@@ -175,6 +181,6 @@
       </div>
     </form>
   </dialog>
-  <noscript><p class="shell">请启用 JavaScript 以在网页上传作品，也可以通过 HTTP API 发布。</p></noscript>
+  <noscript><p class="shell">请启用 JavaScript 以在网页上传内容，也可以通过 HTTP API 发布。</p></noscript>
 </body>
 </html>

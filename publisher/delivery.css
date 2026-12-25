@@ -131,3 +131,17 @@ pre { padding: 10px; overflow: auto; border-radius: 8px; background: #f3f5f8; bo
 .work-row .actions { border-top: 1px solid var(--line); padding-top: 12px; }
 #space-body .panel { margin-top: 14px; }
 #rename-space .actions input { flex: 1; min-width: 0; max-width: 350px; }
+
+.work-tabs { display: flex; align-items:center; gap: 4px; border-bottom: 1px solid var(--line); padding-bottom: 5px; flex-wrap: wrap; margin-bottom: 16px; }
+.work-tabs .btn { color: var(--muted); border: 1px solid transparent; }
+.work-tabs .btn[aria-pressed=true] { color:var(--accent); background:var(--accent-soft); }
+.work-tabs span { color:inherit; font-size:12px; margin-left: 4px; }
+.work-heading { display:flex; align-items:flex-start; justify-content:space-between; gap: 12px; margin-bottom: 6px; }
+.work-heading h3 { min-width:0; overflow-wrap:anywhere; margin:0; }
+.work-heading .badge { flex:none; }
+.work-meta { gap: 10px; margin-bottom: 12px; }
+.work-files { padding: 0; margin: 8px 0 12px; list-style: none; display:grid; gap: 4px; }
+.work-files li { font-size:13px; display:flex; gap:8px; align-items:baseline; min-width:0; overflow-wrap:anywhere; }
+.file-entry { font-size:11px; padding:1px 5px; background:#f0f2f5; border-radius:4px; flex:none; }
+.work-previous { font-size:12px; margin:0 0 8px; }
+#works .work-group { margin-top: 12px; }

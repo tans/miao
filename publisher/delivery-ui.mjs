@@ -1,7 +1,7 @@
 const $ = id => document.getElementById(id);
 const keyPrefix = 'miao.guest.v1.';
 const sections = { '/': 'publish', '/works': 'works', '/space': 'space', '/settings': 'settings', '/agent': 'agent', '/report': 'report' };
-const labels = { published: '在线', offline: '已下架', deleting: '清理中', blocked: '已隔离', deleted: '已删除' };
+const labels = { staged:'未发布', publishing:'发布中', published: '在线', offline: '已下架', deleting: '清理中', blocked: '已隔离', deleted: '已删除' };
 const docType = /\.(?:html?|md|markdown)$/i;
 const pictureType = /\.(?:png|jpe?g|gif|webp|avif|ico)$/i;
 const supported = /\.(?:html?|md|markdown|css|m?js|json|csv|txt|woff2?)$/i;
@@ -20,6 +20,7 @@ let busy = false;
 let availabilityCheck = 0;
 let availabilityTimer;
 let listsVersion = 0;
+let workTab = 'guest';
 let lists = { mine: [], guest: [], bytes: 0, quota: 0 };
 let confirmation;
 const temporaryReceipts = new Map();
@@ -113,8 +114,8 @@ function agentCommand() {
 function agentPrompt() {
   const target = currentEmail
     ? '用 curl 将构建产物发布到我的 MIAO 个人空间 ' + space + '。从私有环境读取 MIAO_TOKEN。'
-    : '用 curl 将构建产物发布为 MIAO 游客作品。私下保存返回的 guest_token，以便后续管理或领取。';
-  return target + ' 请将需公开的文件逐个按相对路径和 Base64 内容加入 files，选择正确的 entry 和唯一作品路径。'
+    : '用 curl 将构建产物发布为 MIAO 游客内容。私下保存返回的 guest_token，以便后续管理或领取。';
+  return target + ' 请将需公开的文件逐个按相对路径和 Base64 内容加入 files，选择正确的 entry 和唯一内容路径。'
     + ' 发布后只返回公开链接。以下是单文件示例。\n\n' + agentCommand();
 }
 
@@ -152,6 +153,7 @@ function setSpace(value, email = null) {
   const changed = space !== value || currentEmail !== email;
   if (changed) {
     credentialEpoch++;
+    workTab = value ? 'online' : 'guest';
     clearToken();
     tokenActive = false;
     $('token-status').textContent = '尚未检查';
@@ -180,7 +182,7 @@ function setSpace(value, email = null) {
   $('agent-token-tools').hidden = !signedIn;
   $('agent-context').textContent = signedIn
     ? '用个人 API Token 发布到 ' + value + '。请通过私有环境设置 MIAO_TOKEN。'
-    : '使用 curl 发布游客作品。请私下保存游客凭证，以便管理和领取作品。';
+    : '使用 curl 发布游客内容。请私下保存游客凭证，以便管理和领取内容。';
   $('agent-command').textContent = agentCommand();
   showDraftControls();
   checkPath();
@@ -284,6 +286,7 @@ function login() {
 $('session').addEventListener('click', login);
 $('space-login-btn').addEventListener('click', login);
 $('settings-login-btn').addEventListener('click', login);
+$('works-login-btn').addEventListener('click', login);
 document.addEventListener('click', event => {
   if (!$('session-menu').contains(event.target)) $('session-menu').open = false;
 });
@@ -303,7 +306,7 @@ $('logout').addEventListener('click', async () => {
 });
 document.querySelectorAll('[data-close]').forEach(control => control.addEventListener('click', () => $(control.dataset.close).close()));
 $('login-required').addEventListener('click', login);
-$('claim-next').addEventListener('click', () => { showSection('/works'); if (!space) login(); });
+$('claim-next').addEventListener('click', () => { workTab='guest';showSection('/works'); if (!space) login(); });
 
 function receiptValid(receipt) {
   return /^w-[a-f0-9]{24}$/.test(receipt?.work_id ?? '') && /^miao_guest_[a-f0-9]{64}$/.test(receipt?.guest_token ?? '');
@@ -371,7 +374,7 @@ function showSelection() {
   const total = active.reduce((sum, row) => sum + row.file.size, 0);
   $('summary').textContent = title + ' · ' + active.length + ' 个文件 · ' + bytes(total);
   const errors = active.filter(row => row.issue).map(row => row.path + '：' + row.issue);
-  if (active.length > 500 || total > 50 * 1024 ** 2) errors.push('每份作品最多 500 个文件和 50 MiB');
+  if (active.length > 500 || total > 50 * 1024 ** 2) errors.push('每份内容最多 500 个文件和 50 MiB');
   if (!docs.length) errors.push('请添加 HTML 或 Markdown 入口，也可以单独发布一张图片');
   if (excluded) errors.push('已排除 ' + excluded + ' 个系统或依赖文件');
   $('file-issues').textContent = errors.join('。');
@@ -581,7 +584,7 @@ async function submit(event) {
   const slug = slugValue();
   const entry = $('entry').value;
   if (!entry || !/^[a-z0-9][a-z0-9-]{1,46}[a-z0-9]$/.test(slug)) {
-    message('请确认作品入口和分享路径'); return;
+    message('请确认内容入口和分享路径'); return;
   }
   $('slug').value = slug;
   setBusy(true);
@@ -628,7 +631,7 @@ async function submit(event) {
     $('share').textContent = work.url;
     $('backup').hidden = !result.receipt;
     $('claim-next').hidden = !result.receipt;
-    $('receipt-state').textContent = !result.receipt ? '已发布到我的空间。' :
+    $('receipt-state').textContent = !result.receipt ? '已发布到空间。' :
       result.saved ? '凭证已保存在本浏览器。登录后可以领取到个人空间。' : '请保留下载的凭证。登录后可导入并领取。';
     $('publication').hidden = true;
     $('success').hidden = false;
@@ -664,7 +667,7 @@ async function refreshLists() {
     let response = { bytes: 0, quota: 0, next_offset: 0 };
     if (space) {
       do {
-        response = await api('/me/works?offset=' + response.next_offset);
+        response = await api('/me/works?include_staged=1&offset=' + response.next_offset);
         mine.push(...response.works);
       } while (response.next_offset !== null);
     }
@@ -672,7 +675,7 @@ async function refreshLists() {
     for (const receipt of local) {
       try {
         const work = await api('/works/' + receipt.work_id, { token: receipt.guest_token });
-        if (work.path) guest.push({ ...work, receipt: { ...receipt, guest_path: work.path, published_at: work.published_at } });
+        if (work.path || work.status==='staged') guest.push({ ...work, receipt: { ...receipt, guest_path: work.path, published_at: work.published_at } });
       } catch (error) {
         if (error.status === 404 && mine.some(work => work.id === receipt.work_id)) forget(receipt.work_id);
         else if (![404, 410].includes(error.status)) throw error;
@@ -685,17 +688,17 @@ async function refreshLists() {
 }
 
 function confirmWork(action, work) {
-  const actions = { claim: '领取并发布', unpublish: '确认下架', delete: '确认删除', forget: '移除本机记录' };
+  const actions = { publish: '发布', claim: '领取并发布', unpublish: '确认下架', delete: '确认删除', forget: '移除本机记录' };
   confirmation = { action, work, space };
   $('confirm-title').textContent = actions[action];
-  $('claim-path').hidden = action !== 'claim';
+  $('claim-path').hidden = !['claim','publish'].includes(action);
   $('claim-slug').required = action === 'claim';
-  $('claim-slug').value = work.path.split('/').at(-1);
-  let context = work.path + ' · ' + work.files + ' 个文件 · ' + bytes(work.bytes);
+  $('claim-slug').value = work.path?.split('/').at(-1) ?? '';
+  let context = (work.path ?? work.title ?? work.id) + ' · ' + work.files + ' 个文件 · ' + bytes(work.bytes);
   if (action === 'claim') context += '。原链接会跳转到 /' + space + '/ 下的新地址，访客将看到空间名 ' + space + '。';
   if (action === 'unpublish') context += '。公开地址和内容直链将失效。';
   if (action === 'delete') context += '。文件清理完成后释放空间。';
-  if (action === 'forget') context += '。请先备份凭证，线上作品仍可访问。';
+  if (action === 'forget') context += '。请先备份凭证，线上内容仍可访问。';
   $('confirm-context').textContent = context;
   $('confirm-submit').textContent = actions[action];
   $('dismiss-confirm').textContent = action === 'claim' ? '暂不领取' : '取消';
@@ -705,49 +708,80 @@ function confirmWork(action, work) {
 
 function card(work) {
   const item = node('li', undefined, 'card card-border work-row');
+  const top = node('div',undefined,'work-heading');
   const heading = node('h3');
-  const name=work.path.split('/').at(-1);
-  const link = node('a', name);
-  link.href = work.url;
-  link.target = '_blank';
-  link.rel = 'noopener noreferrer';
-  heading.append(work.status === 'published' ? link : node('span', name));
+  const name = work.path ?? work.title ?? work.id;
+  const online = work.status === 'published' && !!work.path;
+  if(online){
+    const link = node('a',name);link.href=work.url;link.target='_blank';link.rel='noopener noreferrer';heading.append(link);
+  }else heading.textContent=name;
+  const status = node('span',labels[work.status]??work.status,'badge badge-sm badge-soft '+(online?'badge-success':work.status==='blocked'?'badge-error':work.status==='deleting'?'badge-warning':'badge-ghost'));
+  top.append(heading,status);
   const meta = node('p', undefined, 'work-meta muted');
-  meta.append(node('span', work.path), node('span', labels[work.status] ?? work.status,
-    'badge badge-sm badge-soft ' + (work.status === 'published' ? 'badge-success' : work.status === 'blocked' ? 'badge-error' : work.status === 'deleting' ? 'badge-warning' : 'badge-ghost')),
-    node('span', bytes(work.bytes)), node('span', work.files + ' 个文件'));
-  item.append(heading, meta);
-  const controls = node('div', undefined, 'actions');
-  if (work.receipt) {
-    controls.append(button('备份凭证', () => download(work.receipt)), button('移除本机记录', () => confirmWork('forget', work)));
-    if (work.status === 'published') controls.append(button(space ? '领取到 ' + space : '登录领取', () => {
-      if (space) confirmWork('claim', work);
-      else login();
-    }));
+  meta.append(node('span',bytes(work.bytes)),node('span',work.files+' 个文件'));
+  if(work.published_at)meta.append(node('span',new Date(work.published_at).toLocaleString()));
+  item.append(top,meta);
+  if(work.previous_url){
+    const old=node('p',undefined,'work-previous muted');old.append(node('span','原地址：'));
+    if(online){const link=node('a',work.previous_url);link.href=work.previous_url;link.target='_blank';link.rel='noopener noreferrer';old.append(link);}
+    else old.append(node('span',work.previous_url));item.append(old);
   }
-  if (work.status === 'published') controls.append(button('下架', () => confirmWork('unpublish', work)));
-  if (['offline', 'blocked', 'deleting'].includes(work.status)) controls.append(button('删除文件', () => confirmWork('delete', work)));
-  const info=node('dl',undefined,'work-details');
-  for(const [label,value] of [['入口',work.entry],['发布时间',work.published_at&&new Date(work.published_at).toLocaleString()],['旧地址',work.previous_url],['文件',work.manifest?.map(item=>item.path).join(' · ')]]) {
-    if(value)info.append(node('dt',label),node('dd',value));
+  if(work.manifest?.length){
+    const files=node('ul',undefined,'work-files');
+    for(const file of work.manifest){
+      const row=node('li');
+      if(online){
+        // Route via the share address so the server retains its content sandbox.
+        const link=node('a',file.path);
+        link.href=work.path+'/'+file.path.split('/').map(encodeURIComponent).join('/');
+        link.target='_blank';link.rel='noopener noreferrer';row.append(link);
+      }else row.append(node('span',file.path));
+      if(file.path===work.entry && online)row.append(node('span','入口','file-entry muted'));
+      files.append(row);
+    }
+    item.append(files);
   }
-  item.append(info,controls);
+  const controls=node('div',undefined,'actions');
+  if(work.receipt){
+    if(work.status!=='deleted')controls.append(button('备份凭证',()=>download(work.receipt)));
+    controls.append(button('移除本机记录',()=>confirmWork('forget',work)));
+    if(online)controls.append(button(space?'领取到 '+space:'登录领取',()=>{if(space)confirmWork('claim',work);else login();}));
+  }
+  if(online)controls.append(button('下架',()=>confirmWork('unpublish',work)));
+  if(work.status==='staged')controls.append(button('发布',()=>confirmWork('publish',work)));
+  if(['staged','offline','blocked','deleting'].includes(work.status))controls.append(button('删除文件',()=>confirmWork('delete',work)));
+  if(controls.childElementCount)item.append(controls);
   return item;
 }
-
-function drawLists() {
-  const draw = (id, works) => {
-    $(id).replaceChildren(...(works.length ? works.map(card) : [node('li', '暂无作品', 'muted')]));
+function workGroups(){
+  return {
+    online:lists.mine.filter(w=>w.status==='published'),
+    unpublished:lists.mine.filter(w=>!['published','deleted','expired'].includes(w.status)),
+    deleted:lists.mine.filter(w=>w.status==='deleted'),
+    guest:lists.guest
   };
-  $('personal').hidden = !space;
-  $('personal-usage').textContent = (space ?? '') + ' · ' + lists.mine.length + ' 份 · ' + bytes(lists.bytes) + ' / ' + bytes(lists.quota);
-  $('guest-usage').textContent = lists.guest.length + ' 份 · ' + bytes(lists.guest.reduce((total, work) => total + work.bytes, 0));
-  const claimable = lists.guest.filter(work => work.status === 'published').length;
-  message(space && claimable ? '本浏览器有 ' + claimable + ' 份游客作品可领取。请在列表中选择。' : '', $('summary-claim'));
-  draw('personal-list', lists.mine);
-  draw('guest-list', lists.guest);
 }
-
+function drawLists() {
+  const groups=workGroups();
+  for(const control of document.querySelectorAll('[data-work-tab]')){
+    const tab=control.dataset.workTab;
+    control.setAttribute('aria-pressed',String(tab===workTab));
+    $('count-'+tab).textContent=groups[tab].length;
+  }
+  const draw=(id,works)=>$(id).replaceChildren(...(works.length?works.map(card):[node('li','暂无内容','muted')]));
+  $('personal').hidden=workTab==='guest'||!space;
+  $('guest-group').hidden=workTab!=='guest';
+  $('works-login').hidden=!!space||workTab==='guest';
+  $('personal-usage').textContent=(space??'')+' · '+lists.mine.filter(w=>!['deleted','expired'].includes(w.status)).length+' 份 · '+bytes(lists.bytes)+' / '+bytes(lists.quota);
+  $('guest-usage').textContent=lists.guest.length+' 份 · '+bytes(lists.guest.reduce((total,work)=>total+work.bytes,0));
+  const claimable=lists.guest.filter(work=>work.status==='published').length;
+  message(space&&claimable&&workTab!=='guest'?'本浏览器有 '+claimable+' 份游客内容可领取，请打开游客标签。':'',$('summary-claim'));
+  draw('personal-list',workTab==='guest'?[]:groups[workTab]);
+  draw('guest-list',workTab==='guest'?groups.guest:[]);
+}
+document.querySelectorAll('[data-work-tab]').forEach(control=>control.addEventListener('click',()=>{
+  workTab=control.dataset.workTab;drawLists();
+}));
 
 $('confirm-form').addEventListener('submit', async event => {
   event.preventDefault();
@@ -765,6 +799,13 @@ $('confirm-form').addEventListener('submit', async event => {
       });
       forget(work.id);
       message('已领取到 ' + target + '，原链接仍可用。');
+    }
+    if (action === 'publish') {
+      const slug=$('claim-slug').value.trim().toLowerCase();
+      if(confirmation.slug!==slug||!confirmation.key){confirmation.slug=slug;confirmation.key=crypto.randomUUID();}
+      const published=await api('/works/'+work.id+'/publish',{method:'POST',token:work.receipt?.guest_token,key:confirmation.key,body:slug?{path:slug}:{}});
+      if(work.receipt)saveReceipt({...work.receipt,guest_path:published.path,published_at:published.published_at});
+      workTab=work.receipt?'guest':'online';message('已发布。');
     }
     if (action === 'unpublish') await api('/works/' + work.id + '/unpublish', { method: 'POST', token: work.receipt?.guest_token });
     if (action === 'delete') await api('/works/' + work.id, { method: 'DELETE', token: work.receipt?.guest_token });

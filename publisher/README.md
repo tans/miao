@@ -110,8 +110,10 @@ v2.1 的浏览器、CLI、API 和异常流程查看 [产品验收表](../docs/PR
 
 
 ### 个人 Agent Token 与已有空间绑定
-- 登录后无发放记录的个人账号默认获得一个 API Token，新发放的 Token 可在「我的空间」重新查看；服务端保存摘要和 AES-GCM 密文，密钥保存在私有持久目录 .v2/token-key。旧版仅存摘要的 Token 在该账号下次登录时自动替换为可重新查看的 Token，原 Token 失效。分别复制 Token 和 Agent 提示词，通过私有环境给 Agent 设置 `MIAO_TOKEN`。生产站的 [Agent 接入](https://m.minapp.xin/agent) 提供游客和个人空间的 curl 示例。已可查看的令牌不会重复生成。
-- 在「我的空间 → API Token」可轮换或撤销。撤销后可以手动生成新令牌。
+- 登录后无发放记录的个人账号默认获得一个 API Token，新发放的 Token 可在「空间」重新查看；服务端保存摘要和 AES-GCM 密文，密钥保存在私有持久目录 .v2/token-key。旧版仅存摘要的 Token 在该账号下次登录时自动替换为可重新查看的 Token，原 Token 失效。分别复制 Token 和 Agent 提示词，通过私有环境给 Agent 设置 `MIAO_TOKEN`。生产站的 [Agent 接入](https://m.minapp.xin/agent) 提供游客和个人空间的 curl 示例。已可查看的令牌不会重复生成。
+- 在「空间 → API Token」可轮换或撤销。撤销后可以手动生成新令牌。
 - `GET /v1/me/token` 查询状态，`POST /v1/me/token` 用 `expected_space` 发放（登录初始化另传 `default: true`，轮换另传 `replace: true`），`DELETE /v1/me/token` 用 `expected_space` 撤销。用 `PATCH /v1/me/space` 传 `expected_space` 和新 `space` 改名。账号设置要求 OneAuth 浏览器会话，修改操作校验同源。
 - 旧空间绑定（可选）：当前空间没有任何作品且已撤销个人 API Token 时，可通过受保护的 POST /v1/me/link-legacy 接口，提交原空间名、原账号令牌及明确确认后绑定已有空间（不在日常界面展示）。不会合并、移动作品或改链接，旧令牌随即失效；手动生成个人 Token 交给 Agent。不能证明本人空间、已绑定他人、或新空间非空时拒绝，不提供自动迁移或重置。
 - `npm ci` 后运行 `node --test account-credentials.test.mjs oneauth.test.mjs oneauth-http.test.mjs publisher.test.mjs release.test.mjs`；前两项可不安装依赖直接执行。
+
+网页「空间」以在线、未发布、已删除、游客四个标签分别展示内容；在线文件可点击独立公开链接，下架或删除后仍禁止访问。
