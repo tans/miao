@@ -62,7 +62,7 @@ export async function identitySpace(store,identity,legacySpaces=[]){
    const space=map[identity];if(legacySpaces.includes(space)&&state.oneauthLegacyLinks?.[identity]!==space)throw Error('existing identity namespace conflict');
    return space;
   }
-  const occupied=new Set([...legacySpaces,...Object.values(map),...Object.values(state.works).map(w=>w.space)]);
+  const occupied=new Set([...legacySpaces,...Object.values(map),...Object.keys(state.oneauthRetiredSpaces??{}),...Object.values(state.works).map(w=>w.space)]);
   let space;do{space='u-'+random().slice(0,20);}while(occupied.has(space));
   map[identity]=space;await save(state);return space;
  });

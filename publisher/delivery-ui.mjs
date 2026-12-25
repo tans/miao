@@ -76,33 +76,128 @@ document.querySelectorAll('[data-section]').forEach(link => link.addEventListene
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
   message('');
+  $('session-menu').open = false;
   showSection(link.getAttribute('href'));
+  if (link.id === 'agent-token-tools') $('account-tools').open = true;
 }));
 addEventListener('popstate', () => showSection(location.pathname, false));
 addEventListener('storage', event => {
   if ((!event.key || event.key.startsWith(keyPrefix)) && location.pathname === '/works') refreshLists();
 });
-$('agent-command').textContent = 'node publish.mjs publish ./dist --base ' + location.origin + ' --guest --path spring-demo --json';
+function agentCommand() {
+  const auth = currentEmail
+    ? "  printf 'Authorization: Bearer %s\n' \"$MIAO_TOKEN\" | curl --fail-with-body --silent --show-error --header @- \"$@\""
+    : '  curl --fail-with-body --silent --show-error "$@"';
+  const lines = ['MIAO_URL=' + location.origin];
+  if (currentEmail) lines.push(': "${MIAO_TOKEN:?请先通过私有环境设置 MIAO_TOKEN}"');
+  lines.push('miao() {', auth, '}');
+  lines.push(
+    'payload=$(jq -n --arg data "$(base64 < index.html | tr -d \'\\n\')" ' +
+      '\'{space:"' + (currentEmail ? 'mine' : 'guest') + '", entry:"index.html", files:[{path:"index.html",base64:$data}]}\')',
+    'upload=$(miao --json "$payload" "$MIAO_URL/v1/uploads")',
+    'work_id=$(printf "%s" "$upload" | jq -er .id)'
+  );
+  if (!currentEmail) lines.push(
+    'guest_token=$(printf "%s" "$upload" | jq -er .guest_token)',
+    'unset upload'
+  );
+  lines.push(
+    'miao -H "Idempotency-Key: publish-$(date +%s)-$$" \\',
+    ...(!currentEmail ? ['  -H "X-Guest-Token: $guest_token" \\'] : []),
+    '  --json \'{"path":"spring-demo"}\' "$MIAO_URL/v1/works/$work_id/publish" | jq -er .url'
+  );
+  if (currentEmail) lines.push('miao "$MIAO_URL/v1/me/works" | jq .');
+  return lines.join('\n');
+}
+
+function agentPrompt() {
+  const target = currentEmail
+    ? '用 curl 将构建产物发布到我的 MIAO 个人空间 ' + space + '。从私有环境读取 MIAO_TOKEN。'
+    : '用 curl 将构建产物发布为 MIAO 游客作品。私下保存返回的 guest_token，以便后续管理或领取。';
+  return target + ' 请将需公开的文件逐个按相对路径和 Base64 内容加入 files，选择正确的 entry 和唯一作品路径。'
+    + ' 发布后只返回公开链接。以下是单文件示例。\n\n' + agentCommand();
+}
+
+async function copyAgentPrompt(feedback) {
+  const prompt = agentPrompt();
+  try {
+    await navigator.clipboard.writeText(prompt);
+    message('已复制 Agent 提示词。', feedback);
+  } catch {
+    if (feedback.id === 'token-feedback') message('可在 Agent 接入页查看 curl 示例。', feedback);
+    else message('请选中并复制下方的 curl 示例。', feedback);
+  }
+}
+$('agent-copy').addEventListener('click', () => copyAgentPrompt($('notice')));
+$('token-agent-copy').addEventListener('click', () => copyAgentPrompt($('token-feedback')));
 
 function clearToken() {
-  $('token-value').value='';
-  $('token-reveal').hidden=true;
+  $('token-value').value = '';
+  message('', $('token-feedback'));
+  if ($('token-reveal').open) $('token-reveal').close();
 }
+function revealToken(token, automatic = false) {
+  $('token-value').value = token;
+  $('token-intro').textContent = (automatic ? '已为你的个人空间生成默认 Token。' : '已为你的个人空间生成新 Token。')
+    + ' 请私下保存，关闭后可在我的空间轮换。将 Agent 提示词交给 Agent，并通过私有环境提供 MIAO_TOKEN。';
+  $('token-reveal').showModal();
+}
+$('token-done').addEventListener('click', clearToken);
+$('token-reveal').addEventListener('cancel', clearToken);
+$('token-reveal').addEventListener('close', () => {
+  if (!$('token-reveal').open) clearToken();
+});
+
 function setSpace(value, email = null) {
-  if(space!==value||currentEmail!==email){
-    credentialEpoch++;clearToken();tokenActive=false;
-    $('token-status').textContent='尚未检查';
-    $('token-issue').textContent='生成 Token';$('token-issue').disabled=false;$('token-revoke').disabled=true;
-    $('legacy-link-form').reset();$('account-tools').open=false;
+  const changed = space !== value || currentEmail !== email;
+  if (changed) {
+    credentialEpoch++;
+    clearToken();
+    tokenActive = false;
+    $('token-status').textContent = '尚未检查';
+    $('token-issue').textContent = '生成 Token';
+    $('token-issue').disabled = false;
+    $('token-revoke').disabled = true;
+    $('legacy-link-form').reset();
+    $('account-tools').open = false;
+    $('session-menu').open = false;
+    $('space-name').value = value ?? '';
+    message('', $('rename-status'));
   }
-  currentEmail=email;
-  $('account-tools').hidden=!value||!email;
+  currentEmail = email;
+  const signedIn = !!value && !!email;
+  $('account-tools').hidden = !signedIn;
+  $('rename-space').hidden = !signedIn;
   if (space !== value && draft?.space !== value && draft?.space !== 'guest') draft = undefined;
   if (space !== value && draft?.space === 'guest') draft = undefined;
   space = value;
-  $('session').textContent = space ? (email || space) + ' · 退出' : '登录';
+  $('session').hidden = !!space;
+  $('session-menu').hidden = !space;
+  $('session-email').textContent = email ?? value ?? '';
+  $('session-summary').title = email ?? value ?? '账号菜单';
+  $('agent-token-tools').hidden = !signedIn;
+  $('agent-context').textContent = signedIn
+    ? '用个人 API Token 发布到 ' + value + '。请通过私有环境设置 MIAO_TOKEN。'
+    : '使用 curl 发布游客作品。请私下保存游客凭证，以便管理和领取作品。';
+  $('agent-command').textContent = agentCommand();
   showDraftControls();
   checkPath();
+  if (changed && signedIn) initializeToken();
+}
+
+async function initializeToken() {
+  const epoch = credentialEpoch;
+  $('token-issue').disabled = true;
+  try {
+    const info = await api('/me/token', { method: 'POST', body: { expected_space: space, default: true } });
+    if (epoch !== credentialEpoch) return;
+    showTokenInfo(info);
+    if (info.token) revealToken(info.token, true);
+  } catch (error) {
+    if (epoch === credentialEpoch) $('token-status').textContent = error.message;
+  } finally {
+    if (epoch === credentialEpoch) $('token-issue').disabled = false;
+  }
 }
 
 function showTokenInfo(info) {
@@ -119,7 +214,7 @@ async function loadTokenInfo() {
   catch(error){if(epoch===credentialEpoch)$('token-status').textContent=error.message;}
   finally{if(epoch===credentialEpoch)$('token-issue').disabled=false;}
 }
-$('account-tools').addEventListener('toggle',()=>{if($('account-tools').open)loadTokenInfo();else clearToken();});
+$('account-tools').addEventListener('toggle',()=>{if ($('account-tools').open && !$('token-issue').disabled) loadTokenInfo();});
 $('token-issue').addEventListener('click',async()=>{
   if(!space||!currentEmail)return;
   if(tokenActive&&!window.confirm('重新生成将立即停用旧 Token，继续吗？'))return;
@@ -128,7 +223,7 @@ $('token-issue').addEventListener('click',async()=>{
   try{
     const info=await api('/me/token',{method:'POST',body:{expected_space:expected,replace:tokenActive}});
     if(epoch!==credentialEpoch)return;
-    showTokenInfo(info);$('token-value').value=info.token;$('token-reveal').hidden=false;
+    showTokenInfo(info);revealToken(info.token);
   }catch(error){if(epoch===credentialEpoch){message(error.message);await loadTokenInfo();}}
   finally{if(epoch===credentialEpoch)$('token-issue').disabled=false;}
 });
@@ -139,8 +234,38 @@ $('token-revoke').addEventListener('click',async()=>{
   catch(error){if(epoch===credentialEpoch){message(error.message);await loadTokenInfo();}}
   finally{if(epoch===credentialEpoch)$('token-issue').disabled=false;}
 });
-$('token-copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('token-value').value);message('已复制 Token，请私下保存。');clearToken();}catch{message('请选择 Token 后手动复制。');}});
-$('token-hide').addEventListener('click',clearToken);
+$('token-copy').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText($('token-value').value);
+    message('已复制 Token，请私下保存。', $('token-feedback'));
+  } catch {
+    $('token-value').select();
+    message('请手动复制选中的 Token。', $('token-feedback'));
+  }
+});
+$('rename-space').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (!space || !currentEmail) return;
+  const submit = event.submitter;
+  const field = $('space-name');
+  const target = field.value;
+  const epoch = credentialEpoch;
+  submit.disabled = true;
+  field.readOnly = true;
+  message('', $('rename-status'));
+  try {
+    const info = await api('/me/space', { method: 'PATCH', body: { expected_space: space, space: target } });
+    if (epoch !== credentialEpoch) return;
+    setSpace(info.space, info.email);
+    message('空间名已保存。', $('rename-status'));
+    refreshLists();
+  } catch (error) {
+    if (epoch === credentialEpoch) message(error.message, $('rename-status'));
+  } finally {
+    submit.disabled = false;
+    field.readOnly = false;
+  }
+});
 $('legacy-link-form').addEventListener('submit',async event=>{
  event.preventDefault();if(!space||!currentEmail)return;
  const form=event.currentTarget,epoch=credentialEpoch;const data=new FormData(form);const submit=form.querySelector('button[type="submit"]');submit.disabled=true;
@@ -155,8 +280,17 @@ function login() {
   location.assign('/auth/oneauth/start?return_to='+encodeURIComponent(location.pathname));
 }
 
-$('session').addEventListener('click', async () => {
-  if (!space) { login(); return; }
+$('session').addEventListener('click', login);
+document.addEventListener('click', event => {
+  if (!$('session-menu').contains(event.target)) $('session-menu').open = false;
+});
+$('session-menu').addEventListener('keydown', event => {
+  if (event.key === 'Escape' && $('session-menu').open) {
+    $('session-menu').open = false;
+    $('session-summary').focus();
+  }
+});
+$('logout').addEventListener('click', async () => {
   try {
     await api('/session', { method: 'DELETE' });
     setSpace(null);
@@ -687,5 +821,6 @@ $('report-form').addEventListener('submit', async event => {
 if(new URLSearchParams(location.search).get('login_error')==='oneauth'){
   history.replaceState(null,'',location.pathname);message('OneAuth 登录未完成，请重新登录。');
 }
+setSpace(null);
 showSection(location.pathname, false);
-api('/session').then(identity => setSpace(identity.space,identity.email)).catch(error => message(error.message));
+if (location.pathname !== '/works') api('/session').then(identity => setSpace(identity.space,identity.email)).catch(error => message(error.message));

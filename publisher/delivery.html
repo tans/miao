@@ -18,6 +18,14 @@
         <a href="/agent" data-section="agent">Agent 接入</a>
       </nav>
       <button class="btn btn-sm btn-ghost session-btn" type="button" id="session">登录</button>
+      <details class="session-menu" id="session-menu" hidden>
+        <summary class="btn btn-sm btn-ghost session-btn" id="session-summary" title="账号菜单"><span id="session-email"></span></summary>
+        <div class="session-options">
+          <a class="btn btn-sm btn-ghost" href="/works" data-section="works">我的空间</a>
+          <a class="btn btn-sm btn-ghost" href="/agent" data-section="agent">Agent 接入</a>
+          <button class="btn btn-sm btn-ghost" type="button" id="logout">退出登录</button>
+        </div>
+      </details>
     </div>
   </header>
   <main class="shell">
@@ -93,30 +101,43 @@
         </label>
       </div>
       <section class="work-group" id="personal" hidden><h2>我的空间</h2><p class="muted" id="personal-usage"></p>
+        <form id="rename-space" class="space-form" hidden>
+          <label for="space-name">空间名</label>
+          <div class="actions">
+            <input id="space-name" class="input input-sm" minlength="3" maxlength="48" pattern="[a-z0-9][a-z0-9\-]{1,46}[a-z0-9]" autocomplete="off" spellcheck="false" required aria-describedby="space-rules">
+            <button class="btn btn-sm" type="submit">保存空间名</button>
+          </div>
+          <p class="muted" id="space-rules">3–48 个小写字母、数字或中间连字符。改名后旧作品链接会跳转到新地址，旧空间名会保留。</p>
+          <p id="rename-status" role="status" hidden></p>
+        </form>
         <details id="account-tools" class="panel card card-border" hidden>
           <summary>API Token</summary>
           <p class="muted">用于本机 Agent 发布到自己的空间。令牌仅在生成时显示，一次只允许一个有效令牌。</p>
           <p id="token-status" class="muted" role="status">尚未检查</p>
           <div class="actions"><button id="token-issue" type="button" class="btn btn-sm btn-primary">生成 Token</button><button id="token-revoke" type="button" class="btn btn-sm" disabled>撤销</button></div>
-          <div id="token-reveal" hidden><label>新 Token<input id="token-value" type="text" class="input input-sm" readonly autocomplete="off" spellcheck="false"></label><div class="actions"><button id="token-copy" type="button" class="btn btn-sm">复制</button><button id="token-hide" type="button" class="btn btn-sm">隐藏</button></div></div>
-          <details><summary>绑定已有空间（可选）</summary><p class="muted">仅在当前新空间为空且尚无 API Token 时，可用旧令牌明确绑定已有空间。旧链接不变，成功后旧令牌失效，请重新生成 API Token。</p>
+          <details><summary>绑定已有空间（可选）</summary><p class="muted">绑定前，当前空间须无作品及有效 API Token。绑定成功后，原作品链接保留，旧令牌失效。</p>
           <form id="legacy-link-form"><label>原空间名<input name="space" class="input input-sm" required autocomplete="off"></label><label>原账号令牌<input name="token" type="password" class="input input-sm" required autocomplete="off"></label><label><input name="confirm" type="checkbox" class="checkbox checkbox-sm" required> 确认绑定，旧令牌将失效</label><button class="btn btn-sm" type="submit">绑定原空间</button></form></details>
         </details><ul class="works-list" id="personal-list"></ul></section>
       <section class="work-group"><h2>本机游客作品</h2><p class="muted" id="guest-usage"></p><ul class="works-list" id="guest-list"></ul></section>
     </section>
     <section id="agent" hidden>
       <h1>Agent 接入</h1>
-      <p>上传完成的文件，查询发布状态，再分享公开链接。游客凭证只管理一份作品，可以私下交接。登录后在我的空间生成个人 API Token，即可让 Agent 发布到个人空间。</p>
-      <section class="panel card card-border"><h2>命令行</h2>
+      <p id="agent-context">使用 curl 发布游客作品。请私下保存游客凭证，以便管理和领取作品。</p>
+      <section class="panel card card-border"><h2>使用 curl 发布</h2>
+      <p class="muted">示例需要 curl 和 jq，并从当前目录读取 index.html。</p>
+      <div class="actions">
+        <button class="btn btn-sm btn-primary" type="button" id="agent-copy">复制 Agent 提示词</button>
+        <a href="/works" data-section="works" id="agent-token-tools" hidden>管理 API Token</a>
+      </div>
       <pre><code id="agent-command"></code></pre>
       <h2>HTTP API</h2>
       <ul>
         <li><code>POST /v1/uploads</code> 提交 JSON，包含 <code>space</code>、可选 <code>entry</code> 和 <code>files</code>。每个文件使用 <code>path</code> 与 <code>base64</code>。</li>
         <li><code>POST /v1/works/{id}/publish</code> 提交 <code>path</code> 和 <code>Idempotency-Key</code>。游客使用单作品凭证，个人作品使用账号令牌。</li>
         <li><code>GET /v1/works/{id}</code> 查询入口、文件清单和最终状态。</li>
-        <li><code>POST /v1/works/{id}/claim</code> 使用有效账号授权（网页 OneAuth 会话或已有 CLI 凭证）和 <code>X-Guest-Token</code>，确认 <code>expected_space</code> 及新路径。</li>
+        <li><code>POST /v1/works/{id}/claim</code> 使用有效账号授权（OneAuth 会话或个人 API Token）和 <code>X-Guest-Token</code>，确认 <code>expected_space</code> 及新路径。</li>
       </ul>
-      <p><a href="https://github.com/tans/miao/tree/main/publisher#agent-与-api" rel="noreferrer">查看 CLI 命令和 API 示例</a></p></section>
+      </section>
     </section>
     <section id="report" hidden>
       <h1>举报作品</h1>
@@ -131,6 +152,20 @@
       <small><!-- MIAO_RELEASE --></small>
     </footer>
   </main>
+  <dialog class="modal" id="token-reveal" aria-labelledby="token-title">
+    <div class="modal-box">
+      <h2 id="token-title">个人 API Token</h2>
+      <p id="token-intro"></p>
+      <label for="token-value">API Token</label>
+      <input id="token-value" type="text" class="input input-sm" readonly autocomplete="off" spellcheck="false">
+      <p id="token-feedback" class="muted" role="status" hidden></p>
+      <div class="actions">
+        <button id="token-copy" type="button" class="btn btn-sm btn-primary">复制 Token</button>
+        <button id="token-agent-copy" type="button" class="btn btn-sm">复制 Agent 提示词</button>
+        <button id="token-done" type="button" class="btn btn-sm">完成</button>
+      </div>
+    </div>
+  </dialog>
   <dialog class="modal" id="confirm">
     <form class="modal-box" id="confirm-form">
       <h2 id="confirm-title"></h2>

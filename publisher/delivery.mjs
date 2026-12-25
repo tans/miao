@@ -3,7 +3,7 @@ import { readFile, stat } from 'node:fs/promises';
 import http from 'node:http';
 import { releaseInfo } from './release.mjs';
 import { createOneAuth, identitySpace } from './oneauth.mjs';
-import { personalInfo, personalSpace, legacySpace, issuePersonal, revokePersonal, linkLegacySpace } from './account-credentials.mjs';
+import { personalInfo, personalSpace, legacySpace, issuePersonal, revokePersonal, linkLegacySpace, renamePersonalSpace } from './account-credentials.mjs';
 import { join, posix } from 'node:path';
 import { checkFiles, encodePath, ext, image, markdown, MiB, problem, renderMarkdown, rootAsset, routeStatic, types, validPath } from './files.mjs';
 import { now, offline, openStore, occupying, quota, random } from './store.mjs';
@@ -328,6 +328,7 @@ export async function createDelivery({ root, adminOrigin, accounts = {}, operato
       createdAt: now(), expiresAt: new Date(Date.now() + expiresIn).toISOString()
     };
     await store.run(async (state, save) => {
+      if (space !== 'guest' && getAccount(req) !== space) throw problem(409, 'SPACE_CHANGED', '当前空间已切换，请重新确认');
       const works = Object.values(state.works).filter(occupying);
       if (works.length >= 1000 || works.reduce((total, other) => total + other.bytes, 0) + work.bytes > storageQuota) {
         throw problem(503, 'PUBLISH_UNAVAILABLE', '发布空间暂满');
@@ -381,17 +382,17 @@ export async function createDelivery({ root, adminOrigin, accounts = {}, operato
   }
 
   async function claim(req, id) {
-    const space = getAccount(req);
     const key = idempotency(req);
     const data = await json(req);
-    if (data.expected_space !== space) throw problem(409, 'SPACE_CHANGED', '当前空间已切换，请重新确认');
     const path = data.path === undefined ? '' : parseSlug(data.path);
     const token = getGuestToken(req);
     const parameters = JSON.stringify([path, digest(typeof token === 'string' ? token : '')]);
     return store.run(async (state, save) => {
+      const space = getAccount(req);
       const work = state.works[id];
       if (!work) throw denied();
       if (work.space === space && checkReplay(work.claim, key, parameters)) return work.claim.result;
+      if (data.expected_space !== space) throw problem(409, 'SPACE_CHANGED', '当前空间已切换，请重新确认');
       if (work.space !== 'guest') {
         if (work.previous && /^miao_guest_[a-f0-9]{64}$/.test(token ?? '')) throw problem(409, 'ALREADY_CLAIMED', '该游客作品已经领取');
         throw denied();
@@ -471,13 +472,34 @@ export async function createDelivery({ root, adminOrigin, accounts = {}, operato
       try {
         if(method==='GET')return reply(res,200,personalInfo(store.state,personal.identity,personal.space));
         if(method==='POST'||method==='DELETE'){
-          throttle('personal-credentials',60);
           const data=await json(req);
+          const automatic=method==='POST'&&data.default===true;
+          throttle(automatic?'default-token:'+personal.identity:'personal-credentials',60);
           if(data.expected_space!==personal.space)throw problem(409,'SPACE_CHANGED','当前账号空间已切换，请刷新');
-          if(method==='POST')return reply(res,201,await issuePersonal(store,personal.identity,personal.space,data.replace===true));
+          if(method==='POST'){
+            const info=await issuePersonal(store,personal.identity,personal.space,{replace:data.replace===true,automatic});
+            return reply(res,info.token?201:200,info);
+          }
           return reply(res,200,await revokePersonal(store,personal.identity,personal.space));
         }
       } catch(error){throw credentialProblem(error);}
+    }
+    if (pathname === '/v1/me/space' && method === 'PATCH') {
+      const personal = personalSession(req, true);
+      throttle('personal-space', 60);
+      const data = await json(req);
+      if (data.expected_space !== personal.space) throw problem(409, 'SPACE_CHANGED', '当前空间已切换，请刷新后操作');
+      const target = parseSlug(data.space);
+      if (target !== personal.space && (reserved.has(target) || ['works', 'agent'].includes(target))) {
+        throw problem(409, 'SPACE_TAKEN', '这个空间名由系统保留');
+      }
+      try {
+        const result = await renamePersonalSpace(store, { ...personal, target, legacySpaces: [...tokens.values()], origin: admin.origin });
+        return reply(res, 200, { ...result, email: personal.email });
+      } catch (error) {
+        if (error.message === 'SPACE_TAKEN') throw problem(409, 'SPACE_TAKEN', '这个空间名已被占用，请换一个名称');
+        throw credentialProblem(error);
+      }
     }
     if (pathname === '/v1/me/link-legacy' && method==='POST') {
       const personal=personalSession(req,true);throttle('personal-credentials',60);
@@ -642,7 +664,7 @@ export async function createDelivery({ root, adminOrigin, accounts = {}, operato
         return true;
       }
       if (pathname === '/llms.txt') {
-        reply(res, 200, '静态作品发布\n\nAPI 与 CLI：' + new URL('/agent', admin).href + '\n', 'text/plain; charset=utf-8');
+        reply(res, 200, '静态作品发布\n\ncurl 发布指南：' + new URL('/agent', admin).href + '\n', 'text/plain; charset=utf-8');
         return true;
       }
       if (pathname === '/legacy') return false;

@@ -51,7 +51,7 @@ button, input, select, textarea { font-family: inherit; font-size: 14px; }
 .site-header nav { display: flex; gap: 4px; align-items: center; }
 .site-header nav a { color: #526071; font-size: 13px; text-decoration: none; padding: 7px 10px; border-radius: 7px; white-space: nowrap; }
 .site-header nav a[aria-current] { color: var(--accent); background: var(--accent-soft); font-weight: 600; }
-#session { margin-left: auto; }
+#session, .session-menu { margin-left: auto; }
 .shell { max-width: 50rem; margin: auto; padding: 32px 24px; overflow-wrap: anywhere; }
 .section-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 20px; }
 .section-head p { margin-bottom: 0; }
@@ -111,7 +111,15 @@ pre { padding: 10px; overflow: auto; border-radius: 8px; background: #f3f5f8; bo
   .filters { grid-template-columns: minmax(0, 1fr) minmax(7rem, 9rem); gap: 8px; }
 }
 
-/* Compact authenticated account label. */
-#session{max-width:min(44vw,260px);overflow-wrap:anywhere}
-
-#account-tools{margin:12px 0 18px}#account-tools summary{font-weight:600;color:var(--accent)}#account-tools .actions{margin-top:8px}#token-value{font-family:ui-monospace,monospace}#legacy-link-form{margin-top:8px}
+.session-menu { position: relative; min-width: 0; }
+.session-menu summary { display: flex; flex-wrap: nowrap; max-width: min(53vw, 280px); list-style: none; cursor: pointer; }
+.session-menu summary::-webkit-details-marker { display: none; }
+.session-menu summary::after { content: ""; width: 6px; height: 6px; flex: none; border: solid currentColor; border-width: 0 1px 1px 0; transform: translateY(-2px) rotate(45deg); }
+#session-email { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-options { position: absolute; right: 0; top: calc(100% + 4px); z-index: 2; display: grid; min-width: 9rem; padding: 4px; background: #fff; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 14px #19222f18; }
+.session-options > * { justify-content: flex-start; text-decoration: none; }
+.space-form .actions { margin-top: 4px; }
+#account-tools { margin: 12px 0 18px; }
+#account-tools summary { font-weight: 600; color: var(--accent); }
+#account-tools .actions, #legacy-link-form { margin-top: 8px; }
+#token-value { width: 100%; font-family: ui-monospace, monospace; }

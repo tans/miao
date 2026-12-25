@@ -8,7 +8,7 @@ function verifyOwner(state,identity,space){
 }
 export function personalInfo(state,identity,space){
  verifyOwner(state,identity,space);
- const record=state.oneauthTokens?.[space];
+ const record=own(state.oneauthTokens,space)?state.oneauthTokens[space]:null;
  return {space,active:!!record,created_at:record?.created_at??null};
 }
 export function personalSpace(state,token){
@@ -21,11 +21,13 @@ export function legacySpace(state,token,legacyTokens){
  const space=legacyTokens.get(hash(token));
  if(space&&!Object.values(state.oneauthLegacyLinks??{}).includes(space))return space;
 }
-export async function issuePersonal(store,identity,space,replace=false){
- const token='miao_account_'+randomBytes(32).toString('hex');
+export async function issuePersonal(store,identity,space,{replace=false,automatic=false}={}){
  return store.run(async(state,save)=>{
   verifyOwner(state,identity,space);state.oneauthTokens??={};
-  if(own(state.oneauthTokens,space)&&replace!==true)throw Error("TOKEN_EXISTS");
+  if(automatic&&(own(state.oneauthTokens,space)||own(state.oneauthTokenHistory,identity)))return personalInfo(state,identity,space);
+  if(own(state.oneauthTokens,space)&&!replace)throw Error('TOKEN_EXISTS');
+  const token='miao_account_'+randomBytes(32).toString('hex');
+  (state.oneauthTokenHistory??={})[identity]=true;
   state.oneauthTokens[space]={hash:hash(token),created_at:new Date().toISOString()};
   await save(state);
   return {...personalInfo(state,identity,space),token};
@@ -33,8 +35,41 @@ export async function issuePersonal(store,identity,space,replace=false){
 }
 export async function revokePersonal(store,identity,space){
  return store.run(async(state,save)=>{
-  verifyOwner(state,identity,space);if(own(state.oneauthTokens,space)){delete state.oneauthTokens[space];await save(state)}
+  verifyOwner(state,identity,space);
+  if(own(state.oneauthTokens,space))delete state.oneauthTokens[space];
+  (state.oneauthTokenHistory??={})[identity]=true;
+  await save(state);
   return personalInfo(state,identity,space);
+ });
+}
+export async function renamePersonalSpace(store,{identity,space,target,legacySpaces,origin}){
+ return store.run(async(state,save)=>{
+  verifyOwner(state,identity,space);
+  if(target===space)return {space};
+  const works=Object.values(state.works);
+  if(legacySpaces.includes(target)||Object.values(state.oneauthIdentities).includes(target)||
+     own(state.oneauthRetiredSpaces,target)||works.some(work=>work.space===target)||
+     Object.keys(state.paths).some(path=>path.startsWith('/'+target+'/')))throw Error('SPACE_TAKEN');
+
+  (state.oneauthRetiredSpaces??={})[space]=true;
+  state.oneauthIdentities[identity]=target;
+  if(own(state.oneauthTokens,space)){
+   state.oneauthTokens[target]=state.oneauthTokens[space];
+   delete state.oneauthTokens[space];
+  }
+  for(const work of works){
+   if(work.space!==space)continue;
+   work.space=target;
+   if(!work.path)continue;
+   work.path='/'+target+work.path.slice(space.length+1);
+   state.paths[work.path]=work.id;
+   // Stored retries still return the same operation, with its current URL.
+   for(const result of [work.publish?.result,work.claim?.result]){
+    if(result)Object.assign(result,{space:target,path:work.path,url:new URL(work.path,origin).href});
+   }
+  }
+  await save(state);
+  return {space:target};
  });
 }
 // Explicit one-time legacy binding, never merge or move work paths. The caller
@@ -48,6 +83,7 @@ export async function linkLegacySpace(store,{identity,space,target,token,legacyT
   if(Object.values(state.works).some(work=>work.space===space)||own(state.oneauthTokens,space))throw Error('SPACE_NOT_EMPTY');
   state.oneauthLegacyLinks??={};
   if(own(state.oneauthLegacyLinks,identity))throw Error('SPACE_TAKEN');
+  (state.oneauthRetiredSpaces??={})[space]=true;
   state.oneauthIdentities[identity]=target;state.oneauthLegacyLinks[identity]=target;
   await save(state);
   return {space:target};

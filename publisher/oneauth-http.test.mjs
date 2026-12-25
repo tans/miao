@@ -34,7 +34,7 @@ test('OneAuth web login, personal space, guest claim and restart',async()=>{
   const path=u.pathname+u.search;
   const done=await request(path,{headers:{cookie:cookie(begin)[0]}});assert.equal(done.status,303);assert.equal(done.headers.get('location'),'/works');
   const user=cookie(done).find(x=>x.startsWith('miao_session='));
-  assert(user);const result=await(await request('/v1/session',{headers:{cookie:user}})).json();assert.equal(result.email,email);assert.match(result.space,/^(?:u-[a-f0-9]{20}|old-team)$/);
+  assert(user);const result=await(await request('/v1/session',{headers:{cookie:user}})).json();assert.equal(result.email,email);assert.match(result.space,/^[a-z0-9-]{3,48}$/);
   const replay=await request(path,{headers:{cookie:cookie(begin)[0]}});assert.equal(replay.headers.get('location'),'/works?login_error=oneauth');
   return {cookie:user,space:result.space};
  }
@@ -48,9 +48,15 @@ test('OneAuth web login, personal space, guest claim and restart',async()=>{
   const a=await login('a@example.test');
   assert.equal((await request('/v1/me/token',{headers:{authorization:'Bearer '+legacy}})).status,401);
   assert.equal((await post('/v1/me/token',{expected_space:a.space},{cookie:a.cookie,authorization:'Bearer '+legacy})).status,401);
-  const firstResponse=await post('/v1/me/token',{expected_space:a.space},{cookie:a.cookie});assert.equal(firstResponse.status,201);const first=await firstResponse.json();
+  assert.match(a.space,/^u-[a-f0-9]{20}$/);
+  const automatic=()=>post('/v1/me/token',{expected_space:a.space,default:true},{cookie:a.cookie});
+  const concurrent=await Promise.all([automatic(),automatic()]);
+  assert.deepEqual(concurrent.map(response=>response.status).sort(),[200,201]);
+  const first=await concurrent.find(response=>response.status===201).json();
+  assert.deepEqual(await concurrent.find(response=>response.status===200).json(),{space:a.space,active:true,created_at:first.created_at});
   assert.match(first.token,/^miao_account_[a-f0-9]{64}$/);
   const asCli=token=>request('/v1/session',{headers:{authorization:'Bearer '+token}});
+ const rename=(user,target)=>request('/v1/me/space',{method:'PATCH',headers:{origin:adminOrigin,'content-type':'application/json',cookie:user.cookie},body:JSON.stringify({expected_space:user.space,space:target})});
   assert.equal((await(await asCli(first.token)).json()).space,a.space);
   assert.equal((await post('/v1/me/token',{expected_space:a.space},{cookie:a.cookie})).status,409);
   const rotate=await post('/v1/me/token',{expected_space:a.space,replace:true},{cookie:a.cookie});assert.equal(rotate.status,201);const second=await rotate.json();
@@ -69,9 +75,39 @@ test('OneAuth web login, personal space, guest claim and restart',async()=>{
   assert.equal((await(await asCli(legacy)).json()).space,null);
   assert.equal((await request('/old-team/legacy-demo')).status,200);
   assert.equal((await request('/v1/works/'+oldWork.id,{headers:{cookie:c.cookie}})).status,200);
+  const staged=await(await post('/v1/uploads',{space:'mine',expected_space:a.space,files:[{path:'index.html',base64:'PGgxPlRlc3Q8L2gxPg=='}]},{cookie:a.cookie})).json();
+  assert.equal((await rename(a,'agent')).status,409);
+  assert.equal((await rename(a,'old-team')).status,409);
+  const sameTarget=await Promise.all([rename(a,'new-team'),rename(b,'new-team')]);
+  assert.deepEqual(sameTarget.map(response=>response.status).sort(),[200,409]);
+  const [winner,other]=sameTarget[0].status===200?[a,b]:[b,a];
+  const winnerOld=winner.space;
+  winner.space='new-team';
+  assert.equal((await rename(other,winnerOld)).status,409);
+  if(winner===b){
+   assert.equal((await rename(a,'other-team')).status,200);
+   a.space='other-team';
+  }
+  assert.equal((await(await asCli(second.token)).json()).space,a.space);
+  assert.equal((await request('/v1/works/'+guest.id,{headers:{cookie:b.cookie}})).status,404);
+  assert.equal((await request('/guest/guest-example/docs/page.html?x=1')).headers.get('location'),'/'+a.space+'/claimed-example/docs/page.html?x=1');
+  const oldSpace=new URL(old.headers.get('location'),base).pathname.split('/')[1];
+  const priorLink=await request('/'+oldSpace+'/claimed-example/docs/page.html?x=1');
+  assert.equal(priorLink.status,302);
+  assert.equal(priorLink.headers.get('location'),'/'+a.space+'/claimed-example/docs/page.html?x=1');
+  const claimRetry=await post('/v1/works/'+guest.id+'/claim',{expected_space:oldSpace,path:'claimed-example'},{cookie:a.cookie,'x-guest-token':guest.guest_token,'idempotency-key':'claim-test-00001'});
+  assert.equal((await claimRetry.json()).path,'/'+a.space+'/claimed-example');
+  const stagedPublish=await post('/v1/works/'+staged.id+'/publish',{path:'staged-demo'},{authorization:'Bearer '+second.token,'idempotency-key':'publish-staged-01'});
+  assert.equal((await stagedPublish.json()).path,'/'+a.space+'/staged-demo');
+  assert.equal((await rename({...c,space:'old-team'},'renamed-legacy')).status,200);
+  assert.equal((await request('/old-team/legacy-demo')).headers.get('location'),'/renamed-legacy/legacy-demo');
+  assert.equal((await(await asCli(legacy)).json()).space,null);
   await stop();await start();const again=await login('a@example.test');assert.equal(again.space,a.space);assert.equal((await request('/v1/works/'+guest.id,{headers:{cookie:again.cookie}})).status,200);
   assert.equal((await(await asCli(second.token)).json()).space,a.space);
   const revoke=await request('/v1/me/token',{method:'DELETE',headers:{origin:adminOrigin,'content-type':'application/json',cookie:again.cookie},body:JSON.stringify({expected_space:a.space})});assert.equal(revoke.status,200);assert.equal((await(await asCli(second.token)).json()).space,null);
-  const linked=await login('c@example.test');assert.equal(linked.space,'old-team');assert.equal((await request('/v1/works/'+oldWork.id,{headers:{cookie:linked.cookie}})).status,200);
+  const afterRevoke=await post('/v1/me/token',{expected_space:again.space,default:true},{cookie:again.cookie});
+  assert.equal(afterRevoke.status,200);
+  assert.deepEqual(await afterRevoke.json(),{space:again.space,active:false,created_at:null});
+  const linked=await login('c@example.test');assert.equal(linked.space,'renamed-legacy');assert.equal((await request('/v1/works/'+oldWork.id,{headers:{cookie:linked.cookie}})).status,200);
  }finally{await stop();await rm(root,{recursive:true,force:true})}
 });

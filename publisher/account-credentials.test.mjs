@@ -15,7 +15,7 @@ test('one personal token, hashed at rest, explicit rotate and owner-scoped revok
  const first=await issuePersonal(s,a,'space-a');assert.match(first.token,/^miao_account_[a-f0-9]{64}$/);assert.equal(personalSpace(s.state,first.token),'space-a');
  assert(!JSON.stringify(s.state).includes(first.token));assert.equal(personalInfo(s.state,a,'space-a').token,undefined);
  await assert.rejects(issuePersonal(s,a,'space-b'));await assert.rejects(issuePersonal(s,a,'space-a'),/TOKEN_EXISTS/);
- const second=await issuePersonal(s,a,'space-a',true);assert.notEqual(first.token,second.token);
+ const second=await issuePersonal(s,a,'space-a',{replace:true});assert.notEqual(first.token,second.token);
  assert.equal(personalSpace(s.state,first.token),undefined);assert.equal(personalSpace(s.state,second.token),'space-a');
  await assert.rejects(revokePersonal(s,b,'space-a'));
  await revokePersonal(s,a,'space-a');assert.equal(personalInfo(s.state,a,'space-a').active,false);assert.equal(personalSpace(s.state,second.token),undefined);

@@ -100,17 +100,18 @@ v2.1 的浏览器、CLI、API 和异常流程查看 [产品验收表](../docs/PR
 页脚显示 `publisher/package.json` 中的产品版本（如 v2.1.1）及部署提交号。`GET /version` 返回 `version`（数字版本）与 `commit`（完整 SHA；开发环境无 REVISION 时为 null）。发布应用变化时同步更新 package.json / package-lock.json，部署健康检查仍只比较 commit。
 
 
-## OneAuth 网页账号（v2.1.5）
+## OneAuth 网页账号
 - 点击登录 → MIAO 生成一次性浏览器 state（10 分钟），跳转 OneAuth 的 `/login?return_to=...` → 已验证邮箱、用户确认 → 回调 `/auth/oneauth/callback?state=...&token=...`。
 - MIAO 服务端仅向预设 issuer 的 `/public-key.pem` 取公钥，独立验证 Ed25519 签名、issuer、完整回调 audience、iat/exp（60 秒）、一次性 state 和浏览器 HttpOnly Cookie。成功后创建自己的 HttpOnly 会话，并立即 303 返回干净的本地路径；不将原 JWT 保存在浏览器。
-- 按 issuer 与规范化邮箱的哈希在私有 catalog 中绑定随机、稳定的个人空间 ID。相同邮箱重新登录或重启后空间相同；不同邮箱隔离。旧空间不推测归属、不自动迁移；旧 CLI/API 凭证继续用于其原空间，网页不再接受旧令牌登录。新账号可在我的空间自行生成个人 CLI 凭证。匿名发布及游客领取流程保持不变。
+- 按 issuer 与规范化邮箱的哈希在私有 catalog 中绑定个人空间，初始名称随机分配。已登录用户可在「我的作品 → 我的空间」改名，使用 3–48 个小写字母、数字或中间连字符。系统检查冲突并保留旧空间名。已有作品保留 ID，旧路径的子路径和查询参数会随 302 跳转到新地址。个人 Token 在改名后仍可用。
 - 生产站默认 issuer 即 `https://oneauth.minapp.xin`，无需注册 client ID、密钥或另做配置。自托管环境可用 `MIAO_ONEAUTH_ISSUER` 配置自己的 OneAuth 源，空值关闭（不恢复旧网页登录）。
 - 接收站的反代必须不记录回调 query/token。当前生产 MIAO 上游是 `http://127.0.0.1:17670`：如使用 Nginx/OpenResty，请在实际 vhost 增加精确的 `location = /auth/oneauth/callback`，继承现有安全配置及代理头，设置 `access_log off;`，代理至该上游；其他日志、监控也需脱敏查询。这个服务器配置不由代码推送自动修改，需操作者核对。OneAuth 管理员默认密码应在真实对外使用前修改。
 - 测试：`node --test oneauth.test.mjs` 不需 npm 依赖；完整 HTTP/领取/持久化验收需先 `npm ci`，再 `node --test oneauth-http.test.mjs publisher.test.mjs release.test.mjs`。真实 SMTP、线上回调和现有旧账号的显式迁移均不假定已完成。
 
 
 ### 个人 Agent Token 与已有空间绑定
-- 邮箱登录后，打开「我的作品 → 我的空间 → API Token」，可生成一个个人账号令牌。服务端只存 SHA-256 摘要；明文只显示一次。复制后使用 `node publish.mjs login --token-file /private/path/account-token`，或设置私有环境变量 `MIAO_ACCOUNT_TOKEN`；之后 CLI 可 `--mine` 发布，不影响已有匿名发布。
-- 轮换须确认，旧个人令牌立即失效；撤销后 CLI 不能再访问个人空间，网页 OneAuth 会话不受影响。API: `GET /v1/me/token` 查询状态，`POST /v1/me/token` 用 `expected_space`（轮换另传 `replace:true`），`DELETE /v1/me/token` 用 `expected_space` 撤销。这三者只允许当前 OneAuth 浏览器会话；修改操作要求同源，不允许 bearer token 自行生成新凭证。
-- 旧空间绑定（可选）：新空间没有任何作品或有效 API Token 时，输入原空间名及原账号令牌，明确勾选确认后绑定已有空间。不会合并、移动作品或改链接，旧令牌随即失效；重新生成个人 Token 交给 Agent。不能证明本人空间、已绑定他人、或新空间非空时拒绝，不提供自动迁移或重置。
+- 登录后无发放记录的个人账号默认获得一个 API Token，明文仅在签发时显示。服务端只存摘要。分别复制 Token 和 Agent 提示词，通过私有环境给 Agent 设置 `MIAO_TOKEN`。生产站的 [Agent 接入](https://m.minapp.xin/agent) 提供游客和个人空间的 curl 示例。已有令牌的账号继续使用当前令牌。
+- 在「我的作品 → 我的空间 → API Token」可轮换或撤销。撤销后可以手动生成新令牌。
+- `GET /v1/me/token` 查询状态，`POST /v1/me/token` 用 `expected_space` 发放（登录初始化另传 `default: true`，轮换另传 `replace: true`），`DELETE /v1/me/token` 用 `expected_space` 撤销。用 `PATCH /v1/me/space` 传 `expected_space` 和新 `space` 改名。账号设置要求 OneAuth 浏览器会话，修改操作校验同源。
+- 旧空间绑定（可选）：当前空间没有任何作品且已撤销个人 API Token 时，输入原空间名及原账号令牌，明确勾选确认后绑定已有空间。不会合并、移动作品或改链接，旧令牌随即失效；手动生成个人 Token 交给 Agent。不能证明本人空间、已绑定他人、或新空间非空时拒绝，不提供自动迁移或重置。
 - `npm ci` 后运行 `node --test account-credentials.test.mjs oneauth.test.mjs oneauth-http.test.mjs publisher.test.mjs release.test.mjs`；前两项可不安装依赖直接执行。
