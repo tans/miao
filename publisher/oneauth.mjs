@@ -59,7 +59,7 @@ export async function identitySpace(store,identity,legacySpaces=[]){
   if(!state.oneauthIdentities)state.oneauthIdentities={};
   const map=state.oneauthIdentities;
   if(own(map,identity)){
-   const space=map[identity];if(legacySpaces.includes(space))throw Error('existing identity namespace conflict');
+   const space=map[identity];if(legacySpaces.includes(space)&&state.oneauthLegacyLinks?.[identity]!==space)throw Error('existing identity namespace conflict');
    return space;
   }
   const occupied=new Set([...legacySpaces,...Object.values(map),...Object.values(state.works).map(w=>w.space)]);

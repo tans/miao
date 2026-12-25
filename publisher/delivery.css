@@ -113,3 +113,5 @@ pre { padding: 10px; overflow: auto; border-radius: 8px; background: #f3f5f8; bo
 
 /* Compact authenticated account label. */
 #session{max-width:min(44vw,260px);overflow-wrap:anywhere}
+
+#account-tools{margin:12px 0 18px}#account-tools summary{font-weight:600;color:var(--accent)}#account-tools .actions{margin-top:8px}#token-value{font-family:ui-monospace,monospace}#legacy-link-form{margin-top:8px}

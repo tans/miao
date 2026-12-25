@@ -92,12 +92,21 @@
           </select>
         </label>
       </div>
-      <section class="work-group" id="personal" hidden><h2>我的空间</h2><p class="muted" id="personal-usage"></p><ul class="works-list" id="personal-list"></ul></section>
+      <section class="work-group" id="personal" hidden><h2>我的空间</h2><p class="muted" id="personal-usage"></p>
+        <details id="account-tools" class="panel card card-border" hidden>
+          <summary>API Token</summary>
+          <p class="muted">用于本机 Agent 发布到自己的空间。令牌仅在生成时显示，一次只允许一个有效令牌。</p>
+          <p id="token-status" class="muted" role="status">尚未检查</p>
+          <div class="actions"><button id="token-issue" type="button" class="btn btn-sm btn-primary">生成 Token</button><button id="token-revoke" type="button" class="btn btn-sm" disabled>撤销</button></div>
+          <div id="token-reveal" hidden><label>新 Token<input id="token-value" type="text" class="input input-sm" readonly autocomplete="off" spellcheck="false"></label><div class="actions"><button id="token-copy" type="button" class="btn btn-sm">复制</button><button id="token-hide" type="button" class="btn btn-sm">隐藏</button></div></div>
+          <details><summary>绑定已有空间（可选）</summary><p class="muted">仅在当前新空间为空且尚无 API Token 时，可用旧令牌明确绑定已有空间。旧链接不变，成功后旧令牌失效，请重新生成 API Token。</p>
+          <form id="legacy-link-form"><label>原空间名<input name="space" class="input input-sm" required autocomplete="off"></label><label>原账号令牌<input name="token" type="password" class="input input-sm" required autocomplete="off"></label><label><input name="confirm" type="checkbox" class="checkbox checkbox-sm" required> 确认绑定，旧令牌将失效</label><button class="btn btn-sm" type="submit">绑定原空间</button></form></details>
+        </details><ul class="works-list" id="personal-list"></ul></section>
       <section class="work-group"><h2>本机游客作品</h2><p class="muted" id="guest-usage"></p><ul class="works-list" id="guest-list"></ul></section>
     </section>
     <section id="agent" hidden>
       <h1>Agent 接入</h1>
-      <p>上传完成的文件，查询发布状态，再分享公开链接。游客凭证只管理一份作品，可以私下交接。</p>
+      <p>上传完成的文件，查询发布状态，再分享公开链接。游客凭证只管理一份作品，可以私下交接。登录后在我的空间生成个人 API Token，即可让 Agent 发布到个人空间。</p>
       <section class="panel card card-border"><h2>命令行</h2>
       <pre><code id="agent-command"></code></pre>
       <h2>HTTP API</h2>

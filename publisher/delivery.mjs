@@ -3,6 +3,7 @@ import { readFile, stat } from 'node:fs/promises';
 import http from 'node:http';
 import { releaseInfo } from './release.mjs';
 import { createOneAuth, identitySpace } from './oneauth.mjs';
+import { personalInfo, personalSpace, legacySpace, issuePersonal, revokePersonal, linkLegacySpace } from './account-credentials.mjs';
 import { join, posix } from 'node:path';
 import { checkFiles, encodePath, ext, image, markdown, MiB, problem, renderMarkdown, rootAsset, routeStatic, types, validPath } from './files.mjs';
 import { now, offline, openStore, occupying, quota, random } from './store.mjs';
@@ -168,13 +169,26 @@ export async function createDelivery({ root, adminOrigin, accounts = {}, operato
   const sessionId = req => req.headers.cookie?.split(';').map(pair => pair.trim()).find(pair => pair.startsWith(cookie + '='))?.slice(cookie.length + 1);
   function account(req) {
     const token = bearer(req);
-    if (token?.startsWith('miao_account_')) return tokens.get(digest(token));
+    if (token?.startsWith('miao_account_')) return personalSpace(store.state,token) ?? legacySpace(store.state,token,tokens);
     const session = sessions.get(sessionId(req));
-    return session?.expires > Date.now() ? session.space : undefined;
+    return session?.expires > Date.now() ? (session.identity ? store.state.oneauthIdentities?.[session.identity] : session.space) : undefined;
   }
   function sessionEmail(req) {
     const record = sessions.get(sessionId(req));
     return record?.expires > Date.now() ? record.email ?? null : null;
+  }
+  function personalSession(req, mutate = false) {
+    const record = sessions.get(sessionId(req));
+    if(bearer(req)||!record?.identity||record.expires<=Date.now())throw loginRequired();
+    if(mutate&&req.headers.origin!==admin.origin)throw problem(403,'ORIGIN_DENIED','请求来源无效');
+    const space=store.state.oneauthIdentities?.[record.identity];
+    if(!space)throw loginRequired();
+    return {identity:record.identity,space,email:record.email};
+  }
+  function credentialProblem(error) {
+    const messages={SPACE_CHANGED:'当前账号空间已切换，请刷新后操作',LEGACY_DENIED:'旧空间凭证或空间名不正确，或已被认领',SPACE_TAKEN:'旧空间已绑定，不能重复绑定',SPACE_NOT_EMPTY:'当前新空间已有作品或 API Token，不能自动合并',TOKEN_EXISTS:'已存在有效 Token，请确认重新生成'};
+    if(messages[error.message])return problem(error.message==='LEGACY_DENIED'?403:409,error.message,messages[error.message]);
+    return error;
   }
   function getAccount(req) {
     const space = account(req);
@@ -452,6 +466,28 @@ export async function createDelivery({ root, adminOrigin, accounts = {}, operato
         return reply(res, 200, { space: null });
       }
     }
+    if (pathname === '/v1/me/token') {
+      const personal=personalSession(req,!readMethods.has(method));
+      try {
+        if(method==='GET')return reply(res,200,personalInfo(store.state,personal.identity,personal.space));
+        if(method==='POST'||method==='DELETE'){
+          throttle('personal-credentials',60);
+          const data=await json(req);
+          if(data.expected_space!==personal.space)throw problem(409,'SPACE_CHANGED','当前账号空间已切换，请刷新');
+          if(method==='POST')return reply(res,201,await issuePersonal(store,personal.identity,personal.space,data.replace===true));
+          return reply(res,200,await revokePersonal(store,personal.identity,personal.space));
+        }
+      } catch(error){throw credentialProblem(error);}
+    }
+    if (pathname === '/v1/me/link-legacy' && method==='POST') {
+      const personal=personalSession(req,true);throttle('personal-credentials',60);
+      const data=await json(req);
+      if(data.expected_space!==personal.space||data.confirm!==true)throw problem(409,'SPACE_CHANGED','请确认当前和目标空间');
+      try {
+        const result=await linkLegacySpace(store,{identity:personal.identity,space:personal.space,target:data.space,token:data.token,legacyTokens:tokens});
+        return reply(res,200,{...result,email:personal.email});
+      } catch(error){throw credentialProblem(error);}
+    }
     if (method === 'GET' && parts.length === 3 && parts[1] === 'paths') {
       const slug = parseSlug(parts[2]);
       const requested = params.get('space') ?? 'guest';
@@ -585,7 +621,7 @@ export async function createDelivery({ root, adminOrigin, accounts = {}, operato
           if(sessions.size>=5000)throw Error('sessions full');
           const space=await identitySpace(store,result.identity,[...tokens.values()]);
           const id=random();sessions.delete(sessionId(req));
-          sessions.set(id,{space,email:result.email,expires:Date.now()+accountAge*1000});
+          sessions.set(id,{space,email:result.email,identity:result.identity,expires:Date.now()+accountAge*1000});
           res.writeHead(303,{Location:result.returnTo,'Set-Cookie':[cookieHeader(id,accountAge),loginCookieHeader('',0)]});res.end();return true;
         } catch {
           res.writeHead(303,{Location:'/works?login_error=oneauth','Set-Cookie':loginCookieHeader('',0)});res.end();return true;

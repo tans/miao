@@ -9,6 +9,7 @@ const privateName = /(?:^|\/)(?:\.env(?:\.([^/]+))?$|id_(?:rsa|ed25519|ecdsa|dsa
 const ignored = /(?:^|\/)(?:\.git|node_modules|\.ds_store|thumbs\.db|desktop\.ini|__macosx)(?:\/|$)/i;
 const bytes = value => value < 1024 ? value + ' B' : (value / 1024 ** (value < 1024 ** 2 ? 1 : 2)).toFixed(1) + (value < 1024 ** 2 ? ' KiB' : ' MiB');
 let space = null;
+let currentEmail = null, credentialEpoch = 0, tokenActive = false;
 let rows = [];
 let title = '';
 let excluded = 0;
@@ -83,7 +84,19 @@ addEventListener('storage', event => {
 });
 $('agent-command').textContent = 'node publish.mjs publish ./dist --base ' + location.origin + ' --guest --path spring-demo --json';
 
+function clearToken() {
+  $('token-value').value='';
+  $('token-reveal').hidden=true;
+}
 function setSpace(value, email = null) {
+  if(space!==value||currentEmail!==email){
+    credentialEpoch++;clearToken();tokenActive=false;
+    $('token-status').textContent='尚未检查';
+    $('token-issue').textContent='生成 Token';$('token-issue').disabled=false;$('token-revoke').disabled=true;
+    $('legacy-link-form').reset();$('account-tools').open=false;
+  }
+  currentEmail=email;
+  $('account-tools').hidden=!value||!email;
   if (space !== value && draft?.space !== value && draft?.space !== 'guest') draft = undefined;
   if (space !== value && draft?.space === 'guest') draft = undefined;
   space = value;
@@ -91,6 +104,51 @@ function setSpace(value, email = null) {
   showDraftControls();
   checkPath();
 }
+
+function showTokenInfo(info) {
+  tokenActive=info.active;
+  $('token-status').textContent=info.active?'已有有效 Token（仅生成时显示）':'还未生成 Token';
+  $('token-issue').textContent=info.active?'重新生成':'生成 Token';
+  $('token-revoke').disabled=!info.active;
+}
+async function loadTokenInfo() {
+  if(!space||!currentEmail)return;
+  const epoch=credentialEpoch;
+  $('token-issue').disabled=true;$('token-revoke').disabled=true;
+  try {const info=await api('/me/token');if(epoch===credentialEpoch)showTokenInfo(info);}
+  catch(error){if(epoch===credentialEpoch)$('token-status').textContent=error.message;}
+  finally{if(epoch===credentialEpoch)$('token-issue').disabled=false;}
+}
+$('account-tools').addEventListener('toggle',()=>{if($('account-tools').open)loadTokenInfo();else clearToken();});
+$('token-issue').addEventListener('click',async()=>{
+  if(!space||!currentEmail)return;
+  if(tokenActive&&!window.confirm('重新生成将立即停用旧 Token，继续吗？'))return;
+  const epoch=credentialEpoch,expected=space;
+  clearToken();$('token-issue').disabled=true;$('token-revoke').disabled=true;
+  try{
+    const info=await api('/me/token',{method:'POST',body:{expected_space:expected,replace:tokenActive}});
+    if(epoch!==credentialEpoch)return;
+    showTokenInfo(info);$('token-value').value=info.token;$('token-reveal').hidden=false;
+  }catch(error){if(epoch===credentialEpoch){message(error.message);await loadTokenInfo();}}
+  finally{if(epoch===credentialEpoch)$('token-issue').disabled=false;}
+});
+$('token-revoke').addEventListener('click',async()=>{
+  if(!space||!currentEmail||!window.confirm('撤销后使用该 Token 的 Agent 将不能继续访问当前空间，继续吗？'))return;
+  const epoch=credentialEpoch,expected=space;clearToken();$('token-revoke').disabled=true;$('token-issue').disabled=true;
+  try{const info=await api('/me/token',{method:'DELETE',body:{expected_space:expected}});if(epoch===credentialEpoch)showTokenInfo(info);}
+  catch(error){if(epoch===credentialEpoch){message(error.message);await loadTokenInfo();}}
+  finally{if(epoch===credentialEpoch)$('token-issue').disabled=false;}
+});
+$('token-copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('token-value').value);message('已复制 Token，请私下保存。');clearToken();}catch{message('请选择 Token 后手动复制。');}});
+$('token-hide').addEventListener('click',clearToken);
+$('legacy-link-form').addEventListener('submit',async event=>{
+ event.preventDefault();if(!space||!currentEmail)return;
+ const form=event.currentTarget,epoch=credentialEpoch;const data=new FormData(form);const submit=form.querySelector('button[type="submit"]');submit.disabled=true;
+ try{const info=await api('/me/link-legacy',{method:'POST',body:{expected_space:space,space:String(data.get('space')).trim().toLowerCase(),token:String(data.get('token')).trim(),confirm:data.get('confirm')==='on'}});
+  form.reset();if(epoch===credentialEpoch){setSpace(info.space,info.email);message('已绑定原空间，旧链接保持不变。');refreshLists();}
+ }catch(error){if(epoch===credentialEpoch)message(error.message);}
+ finally{form.elements.token.value='';submit.disabled=false;}
+});
 
 function login() {
   if(document.body.dataset.oneauth!=='enabled'){message('尚未配置 OneAuth 登录。');return;}
