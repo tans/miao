@@ -829,3 +829,21 @@ if(new URLSearchParams(location.search).get('login_error')==='oneauth'){
 setSpace(null);
 showSection(location.pathname, false);
 if (location.pathname !== '/works') api('/session').then(identity => setSpace(identity.space,identity.email)).catch(error => message(error.message));
+
+// Public publish-entry page views only: no guest credentials, file names, document URLs, or account information.
+if (location.hostname === 'miao.minapp.xin' && location.pathname === '/' && !location.search && !location.hash && navigator.doNotTrack !== '1') {
+  let referrer = '';
+  try {
+    const source = new URL(document.referrer);
+    if (source.origin !== location.origin && /^https?:$/.test(source.protocol)) referrer = source.origin;
+  } catch {}
+  void fetch('https://umami.minapp.xin/api/send', {
+    method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer', keepalive: true,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type: 'event', payload: {
+      website: '8c509916-2af4-58ad-bccf-52f87a2ea0a2', hostname: location.hostname,
+      url: '/', title: 'MIAO', referrer, language: navigator.language,
+      screen: window.screen.width + 'x' + window.screen.height,
+    } }),
+  }).catch(() => {});
+}

@@ -693,7 +693,8 @@ export async function createDelivery({ root, adminOrigin, accounts = {}, operato
       }
       if (pathname === '/space') { res.writeHead(302,{Location:'/settings'});res.end();return true; }
       if (['/', '/works', '/settings', '/report', '/agent'].includes(pathname)) {
-        res.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'");
+        const analyticsConnect = admin.hostname === 'miao.minapp.xin' && pathname === '/' ? "; connect-src 'self' https://umami.minapp.xin" : "";
+        res.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'" + analyticsConnect);
         reply(res, 200, template, 'text/html; charset=utf-8');
         return true;
       }
